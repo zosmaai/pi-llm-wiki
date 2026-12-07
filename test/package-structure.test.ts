@@ -52,7 +52,9 @@ describe("package structure", () => {
   // exact versions, and @earendil-works/pi-coding-agent pins undici at an exact
   // version, so a vulnerable release keeps resolving for every consumer install
   // no matter which ranges we declare. npm honours `overrides` only from the
-  // root package, so re-pinning the patched versions is ours to maintain (issue #321).
+  // root package, so re-pinning the patched versions is ours to maintain (issues
+  // #321, #371). tar and cross-spawn arrive via cmake-js inside the
+  // node-llama-cpp subtree of @tobilu/qmd.
   it("pins patched versions of vulnerable transitive dependencies (issue #321)", () => {
     const pkg = JSON.parse(readFile(join(rootDir, "package.json")));
     expect(pkg.pnpm.overrides).toEqual({
@@ -61,6 +63,8 @@ describe("package structure", () => {
       "@modelcontextprotocol/server": "2.4.0",
       "simple-git": "4.0.2",
       "@simple-git/argv-parser": "2.0.1",
+      tar: "^8.1.5",
+      "cross-spawn": "^7.1.2",
     });
   });
 
