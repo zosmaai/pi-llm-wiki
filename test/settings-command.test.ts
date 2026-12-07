@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { loadPiTui } from "../extensions/llm-wiki/lib/commands-ui.js";
 import {
   buildSettingItems,
   registerWikiSettingsCommand,
@@ -123,8 +124,12 @@ describe("/wiki-settings screen", () => {
   const dirs: string[] = [];
   let priorAgentDir: string | undefined;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     handler = captureHandler();
+    // Warm the lazy pi-tui resolver (issue #369): the handler awaits
+    // loadPiTui() before opening ui.custom; a pre-resolved cache keeps the
+    // single-tick drive pattern below valid.
+    await loadPiTui();
   });
 
   beforeEach(() => {
@@ -464,6 +469,8 @@ describe("buildSettingItems", () => {
   });
 
   it("non-boolean items expose a submenu with a raw-value input prefill", () => {
+    // Since #361 the pi-side settings screen imports pi-tui statically, so
+    // buildSettingItems always builds submenus — no resolved-module argument.
     const items = buildSettingItems(fixture(), () => {});
     for (const id of [
       "taskModel",
