@@ -55,6 +55,14 @@ describe("package structure", () => {
   // root package, so re-pinning the patched versions is ours to maintain (issues
   // #321, #371). tar and cross-spawn arrive via cmake-js inside the
   // node-llama-cpp subtree of @tobilu/qmd.
+  //
+  // minimatch, dompurify, @modelcontextprotocol/sdk and @hono/node-server were
+  // added by the Dependabot alerts sweep. @earendil-works/pi-coding-agent pins
+  // minimatch at the exact 11.0.9, so only an override moves it off the
+  // advisory; @zenuml/core (via mermaid-cli) holds a stale dompurify 3.4.15
+  // resolution; and the legacy @modelcontextprotocol/sdk reaches us as an
+  // optional peer of @google/genai inside the pi host, which is already latest,
+  // so there is no upstream upgrade lever.
   it("pins patched versions of vulnerable transitive dependencies (issue #321)", () => {
     const pkg = JSON.parse(readFile(join(rootDir, "package.json")));
     expect(pkg.pnpm.overrides).toEqual({
@@ -65,6 +73,10 @@ describe("package structure", () => {
       "@simple-git/argv-parser": "2.0.1",
       tar: "^8.1.5",
       "cross-spawn": "^7.1.2",
+      minimatch: "11.0.11",
+      dompurify: "3.5.1",
+      "@modelcontextprotocol/sdk": "1.32.2",
+      "@hono/node-server": "2.1.11",
     });
   });
 
