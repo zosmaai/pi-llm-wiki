@@ -904,7 +904,10 @@ export function registerWikiLint(pi: ExtensionAPI, runtime?: Runtime): void {
         label: `lint:${paths.root}`,
         started:
           "\u{1F9F9} LLM Wiki: lint started in the background — the health report will be posted with your next message.",
-        work: async () => runWikiLint(paths, params.auto_fix === true),
+        work: async () =>
+          runWikiLint(paths, params.auto_fix === true, {
+            verificationStaleDays: runtime?.config?.verificationStaleDays,
+          }),
       });
     },
   });
