@@ -20,8 +20,10 @@ resolve it. Issue #321 tracks both.
 
 ## 1. Vulnerable transitive dependencies
 
-A clean `npm install @zosmaai/pi-llm-wiki` resolves 320 packages and reports
-9 vulnerabilities (1 moderate, 6 high, 2 critical):
+A clean `npm install @zosmaai/pi-llm-wiki` resolves hundreds of packages and
+reports vulnerabilities in the transitive tree. The table below is the batch
+this repository pins against; it grows as new advisories are published — issue
+#371 added `tar` and `cross-spawn` to it after they drifted in:
 
 | Package | Severity | Why it appears in your graph | Patched in |
 | --- | --- | --- | --- |
@@ -30,6 +32,8 @@ A clean `npm install @zosmaai/pi-llm-wiki` resolves 320 packages and reports
 | `@simple-git/argv-parser@1.1.1` | critical (GHSA-v5rq-49vh-5v5c) | `@tobilu/qmd` via `node-llama-cpp@3.20.0` via `simple-git@3.36.0` | 2.0.1 |
 | `simple-git@3.36.0` | critical (GHSA-x6jw-m9v5-85vh, GHSA-g4wm-2vf7-vfgr, GHSA-858h-whjf-mvg5) | same path | 4.0.1+ |
 | `undici@8.10.2` | high, 7 advisories, including TLS certificate validation bypass GHSA-2m5v-pch6-74hx | `@earendil-works/pi-coding-agent` pins it exact (1.0.1 and 1.4.0 both do) | 8.12.2+ |
+| `tar@7.5.22` | high, 22 advisories (e.g. GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325) | `@tobilu/qmd` via `node-llama-cpp@3.20.0` via `cmake-js@8.0.x`, which declares `tar@^7.5.6` | 8.0.0+ |
+| `cross-spawn@7.0.6` | high (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) | `@tobilu/qmd` via `node-llama-cpp@3.20.0`, and the pi host / MCP SDK trees | 7.1.1+ |
 
 Add this to your `package.json`. npm honours `overrides` only from the root
 package, so we cannot apply it for you from inside our published manifest:
@@ -43,7 +47,9 @@ package, so we cannot apply it for you from inside our published manifest:
     "zod": "^4.6.7",
     "@modelcontextprotocol/server": "2.4.0",
     "simple-git": "4.0.2",
-    "@simple-git/argv-parser": "2.0.1"
+    "@simple-git/argv-parser": "2.0.1",
+    "tar": "^8.1.5",
+    "cross-spawn": "^7.1.2"
   }
 }
 ```
@@ -59,13 +65,15 @@ npm install
 npm audit --audit-level=high
 ```
 
-Expected result: `found 0 vulnerabilities`. This is the exact install the
+Expected result: exit code 0 with no high-or-worse findings. The gate is
+`--audit-level=high`; a couple of low-severity findings in the pi host tree may
+still print, and they do not fail the job. This is the exact install the
 `consumer-audit` job in `.github/workflows/security.yml` runs on every push and
 pull request, so the block above is tested, not folklore. This repository
 carries the same map as `pnpm.overrides`, which is what makes
 `pnpm audit --prod --audit-level=high` clean here.
 
-### Four things that will bite you
+### Five things that will bite you
 
 1. **Do not run `npm audit fix --force`.** Its chosen remedy is to downgrade
    `@zosmaai/pi-llm-wiki` to 0.12.2, which pulls the older `@tobilu/qmd` 2.5.3
@@ -86,6 +94,12 @@ carries the same map as `pnpm.overrides`, which is what makes
    runtime-tested**: nothing in this repository's CI downloads a model, so the
    `node-llama-cpp` checkout path against `simple-git` 4.0.2 is unverified.
    If a model download fails for you, that is the first suspect.
+5. **`tar` 8.x replaces the `^7.5.6` that `cmake-js@8` declares.** Same shape as
+   the `simple-git` jump above: a major-version override through a dependency
+   you did not choose. `cmake-js` uses `tar` to unpack prebuilt
+   `node-llama-cpp` binaries; the default install downloads a prebuilt, so
+   `tar` 8 is only exercised on a source build. If a source build of
+   `node-llama-cpp` fails for you, the tar 8 API is the first suspect.
 
 ## 2. Blocked install scripts
 
@@ -131,8 +145,10 @@ for what the QMD index does and which parts need a model.
 
 The versions above are not lazily pinned by us. `@tobilu/qmd` declares its
 dependencies at exact versions (`@modelcontextprotocol/server` 2.0.0, `zod`
-4.2.1, `node-llama-cpp` 3.20.0), and `2.8.3` is the latest release, so a
-consumer has nothing newer to move to inside qmd. `@earendil-works/pi-coding-agent`
+4.2.1, `node-llama-cpp` 3.20.0). The newest qmd release (2.9.0) moves
+`node-llama-cpp` to 3.22.3 but still reaches `tar` through `cmake-js@^8.0.0`,
+which declares `tar@^7.5.6` — so even the newest qmd does not clear the `tar`
+advisories on its own (issue #371). `@earendil-works/pi-coding-agent`
 pins `undici` exactly at `8.10.2`, which is vulnerable through `8.12.1`, and both
 1.0.1 (the version this repo develops against) and 1.4.0 (the version a fresh
 consumer install resolves) carry that same exact pin.
@@ -155,3 +171,9 @@ Not every advisory is equally reachable in the default configuration:
 - `undici` is the operational one. The pi host uses it for outbound LLM traffic,
   so the TLS certificate validation bypass (GHSA-2m5v-pch6-74hx) and the cache
   poisoning entries affect real requests. If you only fix one, fix `undici`.
+- The `tar` and `cross-spawn` advisories are resolved at resolution time by the
+  `tar` and `cross-spawn` overrides above (issue #371): the graph now carries
+  `tar@8.1.5` and `cross-spawn@7.1.2` no matter which ranges `node-llama-cpp`
+  and `cmake-js` declare. For reachability: `tar` is only unpacked during a
+  `node-llama-cpp` source build, and `cross-spawn` spawns child processes in the
+  MCP SDK and pi host trees.
