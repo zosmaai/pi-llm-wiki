@@ -103,6 +103,7 @@ export function createExecApi(): ExecApi {
             stderr,
             code: stdoutLimited || stderrLimited ? 1 : killed && code === 0 ? 1 : code,
             killed,
+            truncated: stdoutLimited || stderrLimited,
           });
         };
         child.once("error", () => finish(1));
