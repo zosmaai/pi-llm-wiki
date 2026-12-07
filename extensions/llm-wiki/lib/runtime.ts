@@ -1,6 +1,9 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { raceWithTimeout } from "./subagent.js";
 import { loadTaskConfig, noticesEnabled, TASK_DEFAULTS, type TaskConfig } from "./task-config.js";
+import { resolveVaultPaths } from "./utils.js";
 
 /**
  * Background-task runtime for the LLM Wiki (issue #64, part of #63).
@@ -87,6 +90,14 @@ export class Runtime {
    */
   pi?: ExtensionAPI;
 
+  /**
+   * Vault meta dir for the durable report log (issue #303). Resolved by
+   * {@link ensureConfig} once a session cwd is known; stays undefined until
+   * then, which disables the durable copy — a report must never land in
+   * whatever directory the host process happens to run from.
+   */
+  private metaDir?: string;
+
   /** Labels of tasks currently in flight (single-flight guard per label). */
   private inFlightLabels = new Set<string>();
   /** All in-flight task promises, keyed for await-at-exit and dedupe. */
@@ -96,6 +107,14 @@ export class Runtime {
 
   ensureConfig(cwd: string): void {
     this.config = loadTaskConfig(cwd);
+    // Resolve the vault's meta dir alongside the config (issue #303) so
+    // report() can keep a durable copy of every report. Resolved from the
+    // session cwd only — never from the host process's working directory.
+    try {
+      this.metaDir = resolveVaultPaths(cwd).meta;
+    } catch {
+      this.metaDir = undefined;
+    }
   }
 
   /** True if a task with this label is currently running. */
@@ -207,7 +226,19 @@ export class Runtime {
    */
   launchTask(ctx: LaunchCtx, label: string, work: () => Promise<void>): Promise<void> {
     const existing = this.inFlight.get(label);
-    if (existing) return existing;
+    if (existing) {
+      // Make the silent drop visible (issue #303): a second /wiki-run that
+      // no-ops reads as "the command did nothing". Best-effort — a throwing
+      // notify must not break the drop path.
+      try {
+        if (ctx.hasUI && ctx.ui) {
+          ctx.ui.notify(`LLM Wiki: ${label} already running, skipping duplicate`, "info");
+        }
+      } catch {
+        // never throw from reporting
+      }
+      return existing;
+    }
 
     // Capture ctx properties synchronously — after `await work()` the extension
     // ctx may be stale (e.g. after newSession/fork/switchSession/reload), and
@@ -223,7 +254,14 @@ export class Runtime {
         await work();
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        if (hasUI && ui) ui.notify(`LLM Wiki: ${label} failed: ${msg}`, "warning");
+        // Best-effort: even the captured ui can throw when the session was
+        // torn down (stale ctx). A failed error-notify must not escape into
+        // the finally path (issue #303) — fall back to the console.
+        try {
+          if (hasUI && ui) ui.notify(`LLM Wiki: ${label} failed: ${msg}`, "warning");
+        } catch {
+          console.warn(`[llm-wiki] ${label} failed: ${msg}`);
+        }
       } finally {
         this.inFlightLabels.delete(label);
         if (this.inFlight.get(label) === promise) this.inFlight.delete(label);
@@ -242,10 +280,18 @@ export class Runtime {
    * on) and otherwise injected silently. Delivered as `nextTurn` so it never
    * interrupts or triggers a turn. Never throws — reporting must not crash the
    * background task that called it.
+   *
+   * Every report is also appended to the vault's durable log
+   * `meta/background-reports.md` BEFORE delivery is attempted (issue #303):
+   * delivery is fire-and-forget, so a torn-down session or a throwing
+   * `sendMessage` would otherwise lose the report entirely. When delivery
+   * fails and the durable copy exists, `opts.notify` (if provided) is called
+   * best-effort to point the user at the file.
    */
-  report(summary: string, opts?: { display?: boolean }): void {
+  report(summary: string, opts?: { display?: boolean; notify?: (message: string) => void }): void {
     if (!this.pi || !summary) return;
     const display = opts?.display ?? noticesEnabled(this.config);
+    const persisted = this.persistReport(summary);
     try {
       this.pi.sendMessage(
         { customType: "wiki-action-report", content: summary, display },
@@ -253,6 +299,38 @@ export class Runtime {
       );
     } catch {
       // Reporting is best-effort; a stale/torn-down session must not propagate.
+      // Point the user at the durable copy so the report stays recoverable
+      // (issue #303). Only claim the file when it was actually written, and
+      // wrap the notify: a stale ctx can throw.
+      if (persisted && opts?.notify) {
+        try {
+          opts.notify("wiki report written to meta/background-reports.md");
+        } catch {
+          // never throw from reporting
+        }
+      }
+    }
+  }
+
+  /**
+   * Append a report to the vault's durable log (issue #303) so it survives a
+   * failed nextTurn delivery or a torn-down session. Only writes when the
+   * vault root is known (ensureConfig has run). Best-effort: never throws.
+   *
+   * @returns true when the entry was written to the durable log.
+   */
+  private persistReport(summary: string): boolean {
+    if (!this.metaDir) return false;
+    const file = join(this.metaDir, "background-reports.md");
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      // Plain append, no existsSync check: check-then-use would be a
+      // file-system race (CodeQL js/file-system-race) and buys nothing here —
+      // appending to a missing file just creates it.
+      appendFileSync(file, `\n## ${new Date().toISOString()}\n\n${summary}\n`);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -278,7 +356,11 @@ export class Runtime {
         // stuck. Mirrors the failure notification in launchTask and the
         // success toast already used by wiki_ingest.
         if (hasUI && ui) ui.notify(summary.split("\n")[0].replace(/\*\*/g, ""), "info");
-        this.report(summary);
+        this.report(summary, {
+          // Fallback when nextTurn delivery fails (issue #303): points the
+          // user at the durable copy in meta/background-reports.md.
+          notify: hasUI && ui ? (message) => ui.notify(message, "info") : undefined,
+        });
       }
     });
   }

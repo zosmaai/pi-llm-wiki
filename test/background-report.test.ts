@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
@@ -101,6 +101,91 @@ it("skips the toast and nextTurn report when the work has no summary", async () 
   await runtime.awaitAll();
   expect(toasts).toEqual([]);
   expect(sent).toEqual([]);
+});
+
+// ── Report durability (issue #303) ──────────────────────
+
+it("appends every report to meta/background-reports.md before delivery (issue #303)", () => {
+  const paths = getVaultPaths(root);
+  ensureVaultStructure(paths);
+  const runtime = new Runtime();
+  const sent: unknown[] = [];
+  const toasts: string[] = [];
+  runtime.pi = {
+    sendMessage: (message: unknown) => sent.push(message),
+  } as unknown as ExtensionAPI;
+  runtime.ensureConfig(root);
+  runtime.report("✅ first background report", { notify: (m) => toasts.push(m) });
+  runtime.report("✅ second background report");
+
+  const log = readFileSync(join(paths.meta, "background-reports.md"), "utf-8");
+  expect(log).toContain("first background report");
+  expect(log).toContain("second background report");
+  // Timestamp header per entry.
+  expect(log.match(/## \d{4}-\d{2}-\d{2}T/g)).toHaveLength(2);
+  // Delivery is still attempted for every report; no fallback toast on success.
+  expect(sent).toHaveLength(2);
+  expect(toasts).toEqual([]);
+});
+
+it("never writes a durable copy when the vault root is unknown (issue #303)", () => {
+  const runtime = new Runtime();
+  const sent: unknown[] = [];
+  runtime.pi = {
+    sendMessage: (message: unknown) => sent.push(message),
+  } as unknown as ExtensionAPI;
+  // No ensureConfig: the vault root is unknown, so nothing may be written —
+  // in particular never into the host process's working directory.
+  expect(() => runtime.report("orphan report")).not.toThrow();
+  expect(sent).toHaveLength(1);
+  expect(existsSync(join(process.cwd(), ".llm-wiki", "meta", "background-reports.md"))).toBe(false);
+});
+
+it("points the user at the durable copy when delivery throws (issue #303)", () => {
+  const paths = getVaultPaths(root);
+  ensureVaultStructure(paths);
+  const runtime = new Runtime();
+  runtime.pi = {
+    sendMessage: () => {
+      throw new Error("session torn down");
+    },
+  } as unknown as ExtensionAPI;
+  runtime.ensureConfig(root);
+  const toasts: string[] = [];
+  runtime.report("✅ recoverable report", { notify: (m) => toasts.push(m) });
+  expect(toasts).toEqual(["wiki report written to meta/background-reports.md"]);
+  expect(readFileSync(join(paths.meta, "background-reports.md"), "utf-8")).toContain(
+    "recoverable report",
+  );
+});
+
+it("keeps the delivery-failure fallback fully best-effort (issue #303)", () => {
+  const paths = getVaultPaths(root);
+  ensureVaultStructure(paths);
+  const runtime = new Runtime();
+  const pi = {
+    sendMessage: () => {
+      throw new Error("session torn down");
+    },
+  } as unknown as ExtensionAPI;
+  runtime.pi = pi;
+  runtime.ensureConfig(root);
+
+  // A throwing notify must not propagate out of report().
+  expect(() =>
+    runtime.report("✅ contained", {
+      notify: () => {
+        throw new Error("stale ctx");
+      },
+    }),
+  ).not.toThrow();
+
+  // Without a durable copy there is nothing to point at: stay quiet.
+  const bare = new Runtime();
+  bare.pi = pi;
+  const toasts: string[] = [];
+  expect(() => bare.report("no vault", { notify: (m) => toasts.push(m) })).not.toThrow();
+  expect(toasts).toEqual([]);
 });
 
 it("captures ctx before await so a stale ctx proxy cannot break completion (issue #142)", async () => {

@@ -262,6 +262,72 @@ describe("Runtime.launchTask", () => {
     expect(rt.isInFlight("boom")).toBe(false);
   });
 
+  it("notifies the UI when a duplicate launch is dropped (issue #303)", async () => {
+    const rt = new Runtime();
+    const { calls, ui } = makeNotifier();
+    const d = deferred();
+    const work = async () => {
+      await d.promise;
+    };
+    const p1 = rt.launchTask({ hasUI: true, ui }, "dup-visible", work);
+    const p2 = rt.launchTask({ hasUI: true, ui }, "dup-visible", work);
+    expect(p2).toBe(p1);
+    expect(calls.some((c) => c.type === "info" && /skipping duplicate/.test(c.message))).toBe(true);
+    d.resolve();
+    await p1;
+  });
+
+  it("still drops the duplicate when the notify throws (issue #303)", async () => {
+    const rt = new Runtime();
+    const d = deferred();
+    const ctx = {
+      hasUI: true,
+      ui: {
+        notify: () => {
+          throw new Error("stale ctx");
+        },
+      },
+    };
+    const p1 = rt.launchTask(ctx, "dup-stale", async () => {
+      await d.promise;
+    });
+    const p2 = rt.launchTask(ctx, "dup-stale", async () => {});
+    expect(p2).toBe(p1); // the drop still happens; the notify never broke it
+    d.resolve();
+    await p1;
+  });
+
+  it("contains a failure notify that throws on a stale ctx (issue #303)", async () => {
+    const rt = new Runtime();
+    const warns: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warns.push(args.map(String).join(" "));
+    };
+    try {
+      // Before the containment fix the throwing notify rejected this promise.
+      await expect(
+        rt.launchTask(
+          {
+            hasUI: true,
+            ui: {
+              notify: () => {
+                throw new Error("stale ctx proxy");
+              },
+            },
+          },
+          "boom-stale",
+          async () => {
+            throw new Error("kaboom");
+          },
+        ),
+      ).resolves.toBeUndefined();
+    } finally {
+      console.warn = originalWarn;
+    }
+    expect(warns.some((w) => /kaboom/.test(w))).toBe(true);
+  });
+
   it("awaitAll drains all in-flight tasks", async () => {
     const rt = new Runtime();
     const d1 = deferred();
