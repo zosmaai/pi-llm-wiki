@@ -162,6 +162,8 @@ The result is a wiki that **compounds** as you capture sources, ask questions, a
 | `wiki_search` | Search the generated wiki registry |
 | `wiki_lint` | Deterministic health checks (orphans, gaps, contradictions, auto-fix) |
 | `wiki_status` | Show counts, source states, and recent activity |
+| `wiki_topics` | Report topic-map drift: registry count vs links on the map, plus unplaced pages |
+| `wiki_topics_generate` | Rebuild the topic map page from the registry (placement in `meta/map-plan.json`) |
 | `wiki_observe` | Record timestamped, searchable observations from the current session (decisions, findings, constraints) — later distilled into pages |
 | `wiki_rebuild_meta` | Force a full metadata rebuild (registry, backlinks, index, log) |
 | `wiki_reindex` | Rebuild/repair the generated QMD search index at `meta/qmd` (lexical is model-free; vectors may download ~2 GB) |
@@ -400,7 +402,7 @@ This preserves both the **original artifact** and a **normalized extracted view*
 
 Use the wiki from **any MCP-compatible tool** — Claude Code, Cursor, Windsurf, and others.
 
-The package ships a standalone MCP server exposing 15 wiki tools over stdio:
+The package ships a standalone MCP server exposing 17 wiki tools over stdio:
 
 | Tool | Description |
 |------|-------------|
@@ -408,6 +410,8 @@ The package ships a standalone MCP server exposing 15 wiki tools over stdio:
 | `wiki_recall` | Search relevant wiki pages |
 | `wiki_search` | Search the registry |
 | `wiki_status` | Show wiki health and counts |
+| `wiki_topics` | Report topic-map drift |
+| `wiki_topics_generate` | Rebuild the topic map page from the registry |
 | `wiki_retro` | Save an atomic insight |
 | `wiki_capture_source` | Capture a source packet |
 | `wiki_ingest` | Synthesize captured sources synchronously over the configured task model |

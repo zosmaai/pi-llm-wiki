@@ -48,7 +48,7 @@ async function request(
   return nextMessage(child);
 }
 
-it("starts the published MCP command, exposes all 15 tools, and invokes operations", async () => {
+it("starts the published MCP command, exposes all 17 tools, and invokes operations", async () => {
   const pkg = JSON.parse(readFile(join(rootDir, "package.json"))) as {
     pi: { mcpservers: Record<string, string> };
   };
@@ -107,6 +107,8 @@ it("starts the published MCP command, exposes all 15 tools, and invokes operatio
       "wiki_retro",
       "wiki_search",
       "wiki_status",
+      "wiki_topics",
+      "wiki_topics_generate",
       "wiki_watch",
     ]);
 

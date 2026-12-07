@@ -2,7 +2,7 @@
 
 All tools registered by the extension. Parameters marked `?` are optional.
 
-14 tools are always registered. The 3 agent-trajectory tools
+16 tools are always registered. The 3 agent-trajectory tools
 (`wiki_capture_trajectory`, `wiki_distill_skills`, `wiki_recall_skill`) are **opt-in,
 off by default** (issue #80) — they are only registered when `llm-wiki.trajectories`
 is `true`; enable with `/wiki-trajectories on`.
@@ -276,6 +276,78 @@ details: {
 ```
 
 Health is `"⚠️ Warning"` when orphan count exceeds 5, `"🔴 Empty"` when the registry has no pages.
+
+---
+
+## wiki_topics
+
+Report topic-map drift for issue #333: compares the registry against the vault's topic map page —
+a wiki page with a `## Summary` section holding a `| # | Topic | Subtopic | What is inside | Pages |`
+table. Without `path`, the map page is auto-discovered (any wiki page whose `## Summary` section
+holds a table with Topic- and Pages-like header columns). Vaults without a map are unaffected by
+the rest of the pipeline.
+
+**Parameters**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `path` | `string` | — | Topic map page id (e.g. `"syntheses/topic-map"`). Default: auto-discover. |
+
+**Returns**
+
+```
+details: {
+  mapPage?: string,          // resolved map page id
+  registryCount?: number,    // registry pages excluding the map page itself
+  linksOnMap?: number,       // distinct registry pages linked from the map
+  unplacedCount?: number     // registry pages with no link on the map
+}
+```
+
+The text report follows the vault's `synthesisLanguage` for the count line
+(`Pages in registry: N; links on map: M; unplaced: U`).
+
+---
+
+## wiki_topics_generate
+
+Rebuild the topic map page from the registry. Placement (page → section) lives in
+`.llm-wiki/meta/map-plan.json` — one line per page; pages missing from placement are listed under
+a "not placed yet" heading instead of being dropped. Regenerating an existing page preserves its
+frontmatter; a hand-written page without frontmatter is taken over as a generated artifact
+(`type: synthesis`). `wiki_lint` also reports unplaced pages as a single finding, and ingest
+appends newly created pages to the bucket automatically when a map exists.
+
+**Parameters**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `path` | `string` | — | Target page id. Default: the discovered map page, else `syntheses/topic-map`. |
+| `group_by` | `string` | — | `"type"`: mechanically place unplaced pages into page-type sections (bootstraps `map-plan.json`). |
+
+**Returns**
+
+```
+details: {
+  page: string,
+  created: boolean,
+  placed: number,
+  unplaced: number,
+  sections: number
+}
+```
+
+**Placement file** (`meta/map-plan.json`):
+
+```json
+{
+  "version": 1,
+  "sections": [
+    { "key": "s1", "topic": "Alpha", "subtopic": "1.1 Sub", "description": "what is inside" }
+  ],
+  "placement": { "concepts/a": "s1" }
+}
+```
 
 ---
 

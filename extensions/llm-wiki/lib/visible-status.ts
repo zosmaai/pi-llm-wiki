@@ -42,8 +42,8 @@ export function applySessionStartStatus(opts: {
   opts.ui.setStatus(
     "llm-wiki",
     opts.trajectoriesOn
-      ? "🧠 LLM Wiki (16 tools, trajectory + observe + recall active)"
-      : "🧠 LLM Wiki (13 tools, observe + recall active)",
+      ? "🧠 LLM Wiki (18 tools, trajectory + observe + recall active)"
+      : "🧠 LLM Wiki (15 tools, observe + recall active)",
   );
 
   const modelLabel = formatActiveModelLabel(opts.runtime.config, opts.sessionModelId);
