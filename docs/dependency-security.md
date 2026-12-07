@@ -24,7 +24,7 @@ A clean `npm install @zosmaai/pi-llm-wiki` resolves hundreds of packages and
 reports vulnerabilities in the transitive tree. The table below is the batch
 this repository pins against; it grows as new advisories are published — issue
 #371 added `tar` and `cross-spawn` to it after they drifted in, and the
-Dependabot alerts sweep added the four below:
+Dependabot alerts sweep added the three below:
 
 | Package | Severity | Why it appears in your graph | Patched in |
 | --- | --- | --- | --- |
@@ -37,8 +37,7 @@ Dependabot alerts sweep added the four below:
 | `cross-spawn@7.0.6` | high (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) | `@tobilu/qmd` via `node-llama-cpp@3.20.0`, and the pi host / MCP SDK trees | 7.1.1+ |
 | `minimatch@11.0.9` | medium + low (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w) | `@earendil-works/pi-coding-agent` pins it exact at 11.0.9 | 11.0.10+ |
 | `dompurify@3.4.15` | high + medium + 5 low (GHSA-hrxw-jjj6-2g2j and six others) | `@zenuml/core` under `@mermaid-js/mermaid-cli`, which holds a stale 3.4.15 resolution even though its `^3.3.1` range allows the patch | 3.5.0+ |
-| `@modelcontextprotocol/sdk@1.29.0` | 2 high + 2 medium (GHSA-22jm-h49p-29qw, GHSA-6qxp-vccf-f47h, GHSA-rvq5-wwqv-78pq, GHSA-6prh-2h8m-c8cw) | optional peer of `@google/genai` inside the pi host, which is already at its latest release, so there is no upgrade lever | 1.32.0+ |
-| `@hono/node-server@1.19.19` | medium (GHSA-rmxm-3fg6-px4f) | arrives with the legacy MCP SDK above; nothing on the 1.x line is patched | 2.1.3+ |
+| `@modelcontextprotocol/sdk@1.29.0` | 2 high + 2 medium (GHSA-22jm-h49p-29qw, GHSA-6qxp-vccf-f47h, GHSA-rvq5-wwqv-78pq, GHSA-6prh-2h8m-c8cw) | optional peer of `@google/genai` inside the pi host, which is already at its latest release, so there is no upgrade lever. This also clears `@hono/node-server@1.19.19` (GHSA-rmxm-3fg6-px4f), which only ever arrives with it | 1.32.0+ |
 
 Add this to your `package.json`. npm honours `overrides` only from the root
 package, so we cannot apply it for you from inside our published manifest:
@@ -57,8 +56,7 @@ package, so we cannot apply it for you from inside our published manifest:
     "cross-spawn": "^7.1.2",
     "minimatch": "11.0.11",
     "dompurify": "3.5.1",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@hono/node-server": "2.1.11"
+    "@modelcontextprotocol/sdk": "1.32.2"
   }
 }
 ```
