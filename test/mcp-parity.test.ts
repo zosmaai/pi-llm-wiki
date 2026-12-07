@@ -261,7 +261,7 @@ describe("MCP parity with shared services", () => {
     }
   });
 
-  it("all 15 MCP tools are registered", () => {
+  it("all 17 MCP tools are registered", () => {
     const source = readFileSync(join(import.meta.dirname, "..", "mcp", "index.ts"), "utf-8");
     const tools = [...source.matchAll(/server\.registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
     expect(tools).toEqual([
@@ -269,6 +269,8 @@ describe("MCP parity with shared services", () => {
       "wiki_recall",
       "wiki_search",
       "wiki_status",
+      "wiki_topics",
+      "wiki_topics_generate",
       "wiki_reindex",
       "wiki_retro",
       "wiki_capture_source",

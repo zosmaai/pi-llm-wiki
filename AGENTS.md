@@ -17,9 +17,9 @@ Instructions for AI agents working on this codebase.
 ## File Layout
 
 ```
-├── extensions/llm-wiki/     # TypeScript extension (14 tools + 3 opt-in trajectory tools + guardrails)
+├── extensions/llm-wiki/     # TypeScript extension (16 tools + 3 opt-in trajectory tools + guardrails)
 │   ├── index.ts             # Entry point
-│   └── lib/                 # tools.ts, metadata.ts, guardrails.ts, utils.ts, source-packet.ts, host.ts
+│   └── lib/                 # tools.ts, metadata.ts, guardrails.ts, utils.ts, source-packet.ts, host.ts, topic-map.ts
 ├── skills/llm-wiki/         # SKILL.md + templates
 ├── prompts/                 # slash command templates (source of truth; pi reads these)
 ├── commands/                # generated mirror of prompts/ (oh-my-pi reads these) — do not hand-edit

@@ -12,6 +12,7 @@ import { buildResolvedBacklinks, buildWikilinkIndex } from "./knowledge-links.js
 import { repairLegacyKnowledgeDocuments } from "./legacy-repair.js";
 import { appendEvent, rebuildMetadata, rebuildMetadataLight } from "./metadata.js";
 import { readQmdIndexStatus } from "./qmd-indexing.js";
+import { checkTopicMapDrift } from "./topic-map.js";
 import { fmtDate, slugify, type VaultPaths, writeJson } from "./utils.js";
 import {
   assertWritableVault,
@@ -147,6 +148,18 @@ export async function runWikiLint(
     }
   }
 
+  // Topic map drift (issue #333): report-only, one finding type. Vaults
+  // without a topic map page are unaffected.
+  const mapDrift = checkTopicMapDrift(
+    paths,
+    pages.map((page) => ({ id: page.id, body: page.body })),
+  );
+  if (mapDrift && mapDrift.unplaced.length > 0) {
+    findings.push(
+      `Topic map drift: ${mapDrift.unplaced.length} page(s) not placed on ${mapDrift.pageId} — run wiki_topics_generate`,
+    );
+  }
+
   const gaps = [...gapSources.entries()]
     .map(([topic, sources]) => ({ topic, mentionedBy: [...sources].sort(compareCodePoint) }))
     .sort((left, right) => compareCodePoint(left.topic, right.topic));
@@ -270,6 +283,9 @@ export async function runWikiLint(
     reportPath ? `📄 Report: \`${reportPath}\`` : "",
     repair?.manifestPath ? `🛟 Repair manifest: \`${repair.manifestPath}\`` : "",
     gaps.length ? `💡 ${gaps.length} knowledge gap(s) tracked` : "",
+    mapDrift && mapDrift.unplaced.length > 0
+      ? `🗺️ Topic map: ${mapDrift.unplaced.length} unplaced page(s) on \`${mapDrift.pageId}\` — run wiki_topics_generate`
+      : "",
     "",
     "## QMD Index",
     `- State: ${qmdStatus.state}`,

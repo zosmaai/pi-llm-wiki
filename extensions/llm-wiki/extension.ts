@@ -41,6 +41,8 @@ import {
   registerWikiReindexEmbeddings,
   registerWikiSearch,
   registerWikiStatus,
+  registerWikiTopics,
+  registerWikiTopicsGenerate,
   registerWikiWatch,
 } from "./lib/tools.js";
 import { registerWikiTrajectoriesCommand } from "./lib/trajectories-command.js";
@@ -60,7 +62,7 @@ import { applySessionStartStatus } from "./lib/visible-status.js";
 /**
  * @zosmaai/pi-llm-wiki — LLM Wiki extension for Pi
  *
- * Registers 14 custom tools and installs guardrails (+3 agent-trajectory tools
+ * Registers 16 custom tools and installs guardrails (+3 agent-trajectory tools
  * when `llm-wiki.trajectories` is enabled — opt-in, off by default, issue #80):
  * - wiki_recall (layered: personal + project vaults)
  * - wiki_retro (lightweight: single markdown file)
@@ -111,6 +113,8 @@ export function registerWikiExtension(
   registerWikiSearch(pi);
   registerWikiLint(pi, runtime);
   registerWikiStatus(pi);
+  registerWikiTopics(pi);
+  registerWikiTopicsGenerate(pi, runtime);
   registerWikiRebuildMeta(pi, runtime);
   registerWikiReindex(pi);
   registerWikiReindexEmbeddings(pi, runtime);

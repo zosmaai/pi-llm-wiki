@@ -21,6 +21,7 @@ import {
 import { appendEvent, rebuildMetadataLight } from "./metadata.js";
 import { runSubAgent } from "./subagent.js";
 import { resolveWikilinkValidation } from "./task-config.js";
+import { syncTopicMapAfterIngest } from "./topic-map.js";
 import { fmtDate, readJson, slugify, type VaultPaths } from "./utils.js";
 import { assertWritableVault, VaultWriteError } from "./vault-format.js";
 
@@ -597,6 +598,20 @@ export async function runIngestSynthesis(
     signal,
   });
 
-  if (committed) rebuildMetadataLight(paths);
+  if (committed) {
+    rebuildMetadataLight(paths);
+    // Topic map debt visibility (issue #333): pages this ingest just created
+    // become visible map debt in the same commit — regenerated when the vault
+    // uses a map-plan.json, append-only under "Not placed yet" for hand-written
+    // maps, no-op when the vault has neither. Never throws.
+    const createdPageIds = [
+      `sources/${committed.sourceId}`,
+      ...committed.entitiesCreated.map((e) => `entities/${e}`),
+      ...committed.conceptsCreated.map((c) => `concepts/${c}`),
+    ];
+    if (syncTopicMapAfterIngest(paths, createdPageIds, synthesisLanguage)) {
+      rebuildMetadataLight(paths);
+    }
+  }
   return committed;
 }

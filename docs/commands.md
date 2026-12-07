@@ -23,7 +23,7 @@
 
 ## Extension Tools
 
-The extension always registers 14 tools the LLM can call directly. The 3 agent-trajectory
+The extension always registers 16 tools the LLM can call directly. The 3 agent-trajectory
 tools (`wiki_capture_trajectory`, `wiki_distill_skills`, `wiki_recall_skill`) are **opt-in,
 off by default** (issue #80) — registered only when `llm-wiki.trajectories` is enabled
 (`/wiki-trajectories on`).
@@ -39,6 +39,8 @@ off by default** (issue #80) — registered only when `llm-wiki.trajectories` is
 | `wiki_search`         | Search the wiki registry                    |
 | `wiki_lint`           | Health check with auto-fix                  |
 | `wiki_status`         | Instant stats                               |
+| `wiki_topics`         | Report topic-map drift (registry vs map)    |
+| `wiki_topics_generate` | Rebuild the topic map page from the registry |
 | `wiki_observe` | Record a timestamped observation from the current session |
 | `wiki_rebuild_meta`   | Force metadata rebuild                      |
 | `wiki_reindex`        | Rebuild/repair the QMD search index at `meta/qmd` (lexical model-free; vectors may download ~2 GB) |
