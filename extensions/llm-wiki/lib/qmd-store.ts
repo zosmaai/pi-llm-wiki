@@ -9,7 +9,7 @@ import type { HybridQueryResult, QMDStore, SearchResult } from "@tobilu/qmd";
  * the rest of the extension never touches QMD internals or tables directly.
  */
 
-export const QMD_PACKAGE_VERSION = "2.8.3";
+export const QMD_PACKAGE_VERSION = "2.9.0";
 export const QMD_DEFAULT_MODELS = {
   embed: "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf",
   generate: "hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf",
