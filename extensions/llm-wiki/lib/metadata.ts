@@ -119,7 +119,6 @@ export function rebuildMetadata(paths: VaultPaths): ProjectionResult {
   const registryJson = `${JSON.stringify(registry, null, 2)}\n`;
   const backlinksJson = `${JSON.stringify(backlinks, null, 2)}\n`;
 
-  atomicWriteFile(join(paths.meta, "registry.json"), registryJson);
   atomicWriteFile(join(paths.meta, "backlinks.json"), backlinksJson);
   atomicWriteFile(join(paths.meta, "index.md"), metaIndex);
   if (metaLog !== undefined) atomicWriteFile(join(paths.meta, "log.md"), metaLog);
@@ -138,6 +137,13 @@ export function rebuildMetadata(paths: VaultPaths): ProjectionResult {
     mkdirSync(paths.wiki, { recursive: true });
     atomicWriteFile(join(paths.wiki, "log.md"), okfLog);
   }
+
+  // Step 10: write registry.json LAST. The staleness check (#339) compares
+  // page mtimes under wiki/ with this file's mtime; writing it after every
+  // other projection — including OKF's generated wiki/index.md and wiki/log.md
+  // — guarantees the registry is the newest file after any rebuild, so the
+  // check is a no-op until something changes on disk again (no rebuild loop).
+  atomicWriteFile(join(paths.meta, "registry.json"), registryJson);
 
   return {
     ok: true,
