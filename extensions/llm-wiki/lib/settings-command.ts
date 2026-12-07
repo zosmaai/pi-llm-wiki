@@ -1,14 +1,14 @@
 import { homedir } from "node:os";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
-  Container,
-  Input,
+  loadPiTui,
+  missingTuiExports,
   type SettingItem,
-  SettingsList,
   type SettingsListTheme,
-  Spacer,
-  Text,
-} from "@earendil-works/pi-tui";
+  type TuiComponent,
+  type TuiModule,
+  tuiUnavailableReason,
+} from "./commands-ui.js";
 import type { Runtime } from "./runtime.js";
 import {
   loadTaskConfig,
@@ -36,6 +36,11 @@ import {
  * Flow:
  *   1. cwd inside ~/ → global scope; outside ~/ → scope picker first
  *   2. persistent settings screen (Esc closes)
+ *
+ * UI note (issue #369): pi-tui components are resolved lazily through
+ * `loadPiTui()` inside the async command handler — never imported at module
+ * top level — so hosts without the package keep the rest of the extension
+ * loadable and this command degrades to a notify instead.
  */
 
 interface Ui {
@@ -167,7 +172,7 @@ const SETTINGS: SettingDef[] = [
     toEdit: (v) => (v != null ? String(v) : "50"),
     parse: (input) => {
       const n = Number(input);
-      if (!Number.isFinite(n) || n < 0) return undefined;
+      if (!Number.isFinite(n) || n <= 0) return undefined;
       return Math.floor(n);
     },
   },
@@ -181,7 +186,7 @@ const SETTINGS: SettingDef[] = [
     toEdit: (v) => (v != null ? String(v) : "1600"),
     parse: (input) => {
       const n = Number(input);
-      if (!Number.isFinite(n) || n < 0) return undefined;
+      if (!Number.isFinite(n) || n <= 0) return undefined;
       return Math.floor(n);
     },
   },
@@ -190,6 +195,7 @@ const SETTINGS: SettingDef[] = [
     label: "Embedding Provider",
     type: "string",
     hint: "Embedding provider (e.g. openai). Empty = embeddings disabled.",
+    defaultText: "openai",
     format: (v) => (v ? String(v) : "(disabled)"),
     toEdit: (v) => (v ? String(v) : ""),
     parse: (input) => input.trim() || undefined,
@@ -200,7 +206,7 @@ const SETTINGS: SettingDef[] = [
     type: "string",
     hint: "Embedding model id.",
     defaultText: "text-embedding-3-small",
-    format: (v) => (v ? String(v) : "text-embedding-3-small (default)"),
+    format: (v) => (v ? String(v) : "text-embedding-3-small"),
     toEdit: (v) => (v ? String(v) : "text-embedding-3-small"),
     parse: (input) => input.trim() || undefined,
   },
@@ -209,6 +215,7 @@ const SETTINGS: SettingDef[] = [
     label: "Embedding Base URL",
     type: "string",
     hint: "Custom embeddings API base URL (optional).",
+    defaultText: "",
     format: (v) => (v ? String(v) : "—"),
     toEdit: (v) => (v ? String(v) : ""),
     parse: (input) => input.trim() || undefined,
@@ -233,11 +240,14 @@ function isInsideHome(cwd: string): boolean {
  * Map effective settings + sources to pi-tui SettingItems.
  *
  * Exported for tests. `notify` is used by edit menus to report invalid input
- * without closing the menu.
+ * without closing the menu. `tui` is the lazily-resolved TUI module (issue
+ * #369); when absent (hosts without pi-tui, or unit tests of the pure
+ * mapping) non-boolean items simply get no submenu — the screen is read-only.
  */
 export function buildSettingItems(
   sources: Record<string, { value: unknown; source: string }>,
   notify: (message: string, type?: "error") => void,
+  tui?: TuiModule,
 ): SettingItem[] {
   return SETTINGS.map((def) => {
     const entry = sources[def.key];
@@ -251,14 +261,14 @@ export function buildSettingItems(
       description: describeSetting(def, source),
     };
 
-    if (def.type === "boolean") {
+    if (def.type === "boolean" || !tui) {
       item.values = ["OFF", "ON"];
       return item;
     }
 
     item.submenu = (_display, done) => {
-      const sub = new InputSubmenu(def.menuLabel ?? `Set ${def.label}`, def.toEdit(value));
-      sub.input.onSubmit = (raw) => {
+      const sub = makeInputSubmenu(tui, def.menuLabel ?? `Set ${def.label}`, def.toEdit(value));
+      sub.input.onSubmit = (raw: string) => {
         const trimmed = raw.trim();
         if (def.type === "model") {
           if (!trimmed) {
@@ -316,47 +326,63 @@ function buildSettingsListTheme(theme: Theme): SettingsListTheme {
   };
 }
 
-/** Title + single-line input. SettingsList forwards all key input here. */
-class InputSubmenu extends Container {
-  readonly input: Input;
+/**
+ * Title + single-line input. SettingsList forwards all key input here.
+ * Built from the lazily-resolved TUI module (issue #369).
+ */
+function makeInputSubmenu(tui: TuiModule, label: string, initialValue: string): TuiComponent {
+  const { Container, Input, Text } = tui;
 
-  constructor(label: string, initialValue: string) {
-    super();
-    this.addChild(new Text(label, 0, 0));
-    this.input = new Input();
-    // Type the prefill instead of setValue(): setValue keeps the cursor at 0,
-    // which makes backspace no-op and typed input land before the prefill.
-    if (initialValue) this.input.handleInput(initialValue);
-    this.addChild(this.input);
+  class InputSubmenu extends Container {
+    input: TuiComponent;
+
+    constructor(label: string, initialValue: string) {
+      super();
+      this.addChild(new Text(label, 0, 0));
+      this.input = new Input();
+      // Type the prefill instead of setValue(): setValue keeps the cursor at 0,
+      // which makes backspace no-op and typed input land before the prefill.
+      if (initialValue) this.input.handleInput(initialValue);
+      this.addChild(this.input);
+    }
+
+    handleInput(data: string): void {
+      this.input.handleInput(data);
+    }
   }
 
-  handleInput(data: string): void {
-    this.input.handleInput(data);
-  }
+  return new InputSubmenu(label, initialValue);
 }
 
-/** Header + settings list. ui.custom gives this component focus. */
-class SettingsScreen extends Container {
-  private list: SettingsList;
-  private titleText: Text;
+/**
+ * Header + settings list. ui.custom gives this component focus.
+ * Built from the lazily-resolved TUI module (issue #369).
+ */
+function makeSettingsScreen(tui: TuiModule, title: string, list: TuiComponent): TuiComponent {
+  const { Container, Spacer, Text } = tui;
 
-  constructor(title: string, list: SettingsList) {
-    super();
-    this.list = list;
-    this.titleText = new Text(title, 0, 0);
-    this.addChild(this.titleText);
-    this.addChild(new Spacer(1));
-    this.addChild(list);
+  class SettingsScreen extends Container {
+    private titleText: TuiComponent;
+
+    constructor(title: string, list: TuiComponent) {
+      super();
+      this.titleText = new Text(title, 0, 0);
+      this.addChild(this.titleText);
+      this.addChild(new Spacer(1));
+      this.addChild(list);
+    }
+
+    handleInput(data: string): void {
+      list.handleInput(data);
+    }
+
+    /** Update the header line in place (scope changes re-target it live). */
+    setTitle(title: string): void {
+      this.titleText.setText(title);
+    }
   }
 
-  handleInput(data: string): void {
-    this.list.handleInput(data);
-  }
-
-  /** Update the header line in place (scope changes re-target it live). */
-  setTitle(title: string): void {
-    this.titleText.setText(title);
-  }
+  return new SettingsScreen(title, list);
 }
 
 /** Build the header title for the scope currently being written to. */
@@ -379,6 +405,18 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
     return;
   }
 
+  // Lazy TUI resolution (issue #369): hosts without pi-tui degrade here
+  // instead of failing at extension load time.
+  const tui = await loadPiTui();
+  const missing = missingTuiExports(tui, ["Container", "Input", "SettingsList", "Spacer", "Text"]);
+  if (tui === null || missing.length > 0) {
+    ui.notify(
+      `LLM Wiki: ${tuiUnavailableReason(missing)}. Edit settings.json directly instead.`,
+      "warning",
+    );
+    return;
+  }
+
   // The editable Scope row re-targets where subsequent writes land; the
   // picker / inside-home heuristic only chooses the starting value.
   let writeScope = scope;
@@ -390,19 +428,22 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
     description:
       "Where edits are written. Global \u2192 ~/.pi/agent/settings.json \u00b7 Project \u2192 .pi/settings.json (this folder).",
   };
-  const items = [scopeItem, ...buildSettingItems(loadTaskConfigSources(cwd), ui.notify.bind(ui))];
+  const items = [
+    scopeItem,
+    ...buildSettingItems(loadTaskConfigSources(cwd), ui.notify.bind(ui), tui),
+  ];
   // Tracks the effective value so the reload note fires on actual changes.
   let prevTrajectories = trajectoriesEnabled(loadTaskConfig(cwd));
 
-  let list: SettingsList | undefined;
-  let screenRef: SettingsScreen | undefined;
+  let list: TuiComponent;
+  let screenRef: TuiComponent;
 
   await ui.custom((_tui, theme, _keybindings, close) => {
-    list = new SettingsList(
+    list = new tui.SettingsList(
       items,
       items.length,
       buildSettingsListTheme(theme),
-      (id, display) => {
+      (id: string, display: string) => {
         if (!list) return;
         // Scope row: re-target writes; nothing is persisted for it.
         if (id === "scope") {
@@ -437,20 +478,20 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
         // "(session model)"; "0.50" becomes "0.5").
         list.updateValue(id, def.format(value));
         // trajectories gates tool registration at startup, so a live toggle
-        // cannot add/remove the 3 tools mid-session \u2014 say so on real changes.
+        // cannot add/remove the 3 tools mid-session — say so on real changes.
         if (def.key === "trajectories") {
           const next = Boolean(value);
           if (next !== prevTrajectories) {
             prevTrajectories = next;
             ui.notify(
-              "LLM Wiki: trajectory tools register at startup \u2014 new value applies after a reload",
+              "LLM Wiki: trajectory tools register at startup — new value applies after a reload",
             );
           }
         }
       },
       () => close(),
     );
-    screenRef = new SettingsScreen(scopeTitle(writeScope), list);
+    screenRef = makeSettingsScreen(tui, scopeTitle(writeScope), list);
     return screenRef;
   }, OVERLAY_OPTS);
 }

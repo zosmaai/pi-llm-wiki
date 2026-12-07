@@ -8,7 +8,8 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { loadPiTui } from "../extensions/llm-wiki/lib/commands-ui.js";
 import { registerWikiModelCommand } from "../extensions/llm-wiki/lib/model-command.js";
 import { loadTaskConfig } from "../extensions/llm-wiki/lib/task-config.js";
 
@@ -123,6 +124,12 @@ function tick() {
 }
 
 describe("/wiki-model interactive picker", () => {
+  beforeAll(async () => {
+    // Warm the lazy pi-tui resolver (issue #369): the handler awaits
+    // loadPiTui() before opening ui.custom; a pre-resolved cache keeps the
+    // single-tick drive pattern below valid.
+    await loadPiTui();
+  });
   let handler: Handler;
   let runtime: { config: { taskModel?: { provider: string; id: string } } };
   const dirs: string[] = [];
