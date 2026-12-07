@@ -639,17 +639,17 @@ Thanks to everyone who has contributed! This list is regenerated automatically b
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/CelestialCreator">
-                    <img src="https://avatars.githubusercontent.com/u/177931942?v=4" width="64;" alt="CelestialCreator"/>
-                    <br />
-                    <sub><b>Akshay</b></sub>
-                </a>
-            </td>
-            <td align="center">
                 <a href="https://github.com/xcsf">
                     <img src="https://avatars.githubusercontent.com/u/43439835?v=4" width="64;" alt="xcsf"/>
                     <br />
                     <sub><b>xcsf</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/CelestialCreator">
+                    <img src="https://avatars.githubusercontent.com/u/177931942?v=4" width="64;" alt="CelestialCreator"/>
+                    <br />
+                    <sub><b>Akshay</b></sub>
                 </a>
             </td>
 		</tr>
@@ -662,6 +662,13 @@ Thanks to everyone who has contributed! This list is regenerated automatically b
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/elight">
+                    <img src="https://avatars.githubusercontent.com/u/10112?v=4" width="64;" alt="elight"/>
+                    <br />
+                    <sub><b>Evan Light</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/mdmayfield">
                     <img src="https://avatars.githubusercontent.com/u/26154258?v=4" width="64;" alt="mdmayfield"/>
                     <br />
@@ -669,10 +676,24 @@ Thanks to everyone who has contributed! This list is regenerated automatically b
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/Nike163">
+                    <img src="https://avatars.githubusercontent.com/u/194099985?v=4" width="64;" alt="Nike163"/>
+                    <br />
+                    <sub><b>Nike163</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/deestax">
                     <img src="https://avatars.githubusercontent.com/u/152369481?v=4" width="64;" alt="deestax"/>
                     <br />
                     <sub><b>Superdao</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/jackusm">
+                    <img src="https://avatars.githubusercontent.com/u/9480542?v=4" width="64;" alt="jackusm"/>
+                    <br />
+                    <sub><b>jackusm</b></sub>
                 </a>
             </td>
             <td align="center">
