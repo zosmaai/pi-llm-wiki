@@ -32,7 +32,12 @@ import {
 
 const vaultRoots: string[] = [];
 afterEach(() => {
-  for (const root of vaultRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+  // session_start fires a fire-and-forget QMD index recovery (runtime.launchTask)
+  // that can still be writing into the temp vault when this cleanup runs, so a
+  // plain rmdir can hit ENOTEMPTY on a late write under CI load. Retry the
+  // removal so an in-flight recovery task can't fail an otherwise-passing test.
+  for (const root of vaultRoots.splice(0))
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 function tempRoot(prefix: string): string {
