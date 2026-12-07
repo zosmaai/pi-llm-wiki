@@ -5,9 +5,21 @@
  * Unlike settings there is no per-key change — every line is computed once
  * from on-disk vault state (see lib/dashboard.ts) and rendered as plain
  * text through a Container + Text.
+ *
+ * UI note (issue #369): pi-tui components are resolved lazily through
+ * `loadPiTui()` inside the async command handler — never imported at module
+ * top level — so hosts without the package keep the rest of the extension
+ * loadable and this command degrades to a notify instead.
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { Container, matchesKey, Text } from "@earendil-works/pi-tui";
+import {
+  type Container,
+  fallbackMatchesKey,
+  loadPiTui,
+  missingTuiExports,
+  type TuiModule,
+  tuiUnavailableReason,
+} from "./commands-ui.js";
 import { collectDashboardStats, type DashboardStats } from "./dashboard.js";
 import type { Runtime } from "./runtime.js";
 
@@ -63,25 +75,43 @@ function renderStatsLines(s: DashboardStats): string[] {
   ];
 }
 
-/** One-screen read-only TUI; handles Esc and `q`. */
-export class DashboardScreen extends Container {
-  private doneFn: (result?: unknown) => void;
+/**
+ * One-screen read-only TUI; handles Esc and `q`. Built from the lazily-
+ * resolved TUI module (issue #369): the class extends `tui.Container` and
+ * renders via `tui.Text`, so it is defined inside this factory.
+ */
+function makeDashboardScreen(
+  tui: TuiModule,
+  lines: string[],
+  close: (result?: unknown) => void,
+): Container {
+  const { Container, Text } = tui;
+  // ponytail: matchesKey handles every terminal key shape (raw bytes,
+  // kitty CSI-u like \u001b[27u for Esc, ctrl combos) — a raw === "\u001b"
+  // check only works in terminals without the kitty keyboard protocol,
+  // which is exactly where Ghostty users' Esc went nowhere.
+  const matchesKey = tui.matchesKey ?? fallbackMatchesKey;
 
-  constructor(lines: string[], close: (result?: unknown) => void) {
-    super();
-    this.doneFn = close;
-    this.addChild(new Text(lines.join("\n"), 1, 1));
-  }
+  class DashboardScreen extends Container {
+    constructor(lines: string[], close: (result?: unknown) => void) {
+      super();
+      this.addChild(new Text(lines.join("\n"), 1, 1));
+      this.closeFn = close;
+    }
 
-  handleInput(data: string): void {
-    // ponytail: matchesKey handles every terminal key shape (raw bytes,
-    // kitty CSI-u like \u001b[27u for Esc, ctrl combos) — a raw === "\u001b"
-    // check only works in terminals without the kitty keyboard protocol,
-    // which is exactly where Ghostty users' Esc went nowhere.
-    if (matchesKey(data, "escape") || matchesKey(data, "q")) {
-      this.doneFn();
+    private closeFn: (result?: unknown) => void;
+
+    handleInput(data: string): void {
+      if (matchesKey(data, "escape") || matchesKey(data, "q")) {
+        this.closeFn();
+      }
     }
   }
+
+  // The base class comes from the lazily-resolved module (typed `any`), so
+  // the instance cannot be proven assignable to the type-only Container shape;
+  // the cast documents that intent.
+  return new DashboardScreen(lines, close) as unknown as Container;
 }
 
 // ponytail: overlay options matching pi-blackhole's config modal style
@@ -103,9 +133,22 @@ export function registerWikiDashboardCommand(pi: ExtensionAPI, runtime: Runtime)
         ctx.ui.notify("LLM Wiki: /wiki-dashboard requires an interactive UI.", "warning");
         return;
       }
+
+      // Lazy TUI resolution (issue #369): hosts without pi-tui degrade here
+      // instead of failing at extension load time.
+      const tui = await loadPiTui();
+      const missing = missingTuiExports(tui, ["Container", "Text"]);
+      if (tui === null || missing.length > 0) {
+        ctx.ui.notify(
+          `LLM Wiki: ${tuiUnavailableReason(missing)}. The dashboard needs an interactive TUI.`,
+          "warning",
+        );
+        return;
+      }
+
       const stats = await collectDashboardStats(ctx.cwd);
       await ctx.ui.custom((_tui, _theme, _keybindings, close) => {
-        return new DashboardScreen(renderStatsLines(stats), close);
+        return makeDashboardScreen(tui, renderStatsLines(stats), close);
       }, OVERLAY_OPTS);
     },
   });
