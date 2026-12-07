@@ -468,12 +468,10 @@ describe("buildSettingItems", () => {
     expect(lang.description).toMatch(/default/i);
   });
 
-  it("non-boolean items expose a submenu with a raw-value input prefill", async () => {
-    // Submenus are built from the lazily-resolved TUI module (issue #369);
-    // the interactive handler resolves it before calling buildSettingItems.
-    const tui = await loadPiTui();
-    expect(tui, "pi-tui must resolve in the test environment").not.toBeNull();
-    const items = buildSettingItems(fixture(), () => {}, tui!);
+  it("non-boolean items expose a submenu with a raw-value input prefill", () => {
+    // Since #361 the pi-side settings screen imports pi-tui statically, so
+    // buildSettingItems always builds submenus — no resolved-module argument.
+    const items = buildSettingItems(fixture(), () => {});
     for (const id of [
       "taskModel",
       "synthesisMaxTokens",

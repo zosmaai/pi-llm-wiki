@@ -1,15 +1,16 @@
 import { homedir } from "node:os";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
-  loadPiTui,
-  missingTuiExports,
+  Container,
+  Input,
   type SettingItem,
+  SettingsList,
   type SettingsListTheme,
-  type TuiComponent,
-  type TuiModule,
-  tuiUnavailableReason,
-} from "./commands-ui.js";
+  Spacer,
+  Text,
+} from "@earendil-works/pi-tui";
 import type { Runtime } from "./runtime.js";
+import { describeSetting, SETTINGS, type SettingDef } from "./settings-definitions.js";
 import {
   loadTaskConfig,
   loadTaskConfigSources,
@@ -36,11 +37,6 @@ import {
  * Flow:
  *   1. cwd inside ~/ → global scope; outside ~/ → scope picker first
  *   2. persistent settings screen (Esc closes)
- *
- * UI note (issue #369): pi-tui components are resolved lazily through
- * `loadPiTui()` inside the async command handler — never imported at module
- * top level — so hosts without the package keep the rest of the extension
- * loadable and this command degrades to a notify instead.
  */
 
 interface Ui {
@@ -58,180 +54,6 @@ interface Ui {
   ): Promise<unknown>;
 }
 
-/** Setting definition — drives both the menu and its edit menu. */
-interface SettingDef {
-  key: string;
-  label: string;
-  type: "boolean" | "number" | "string" | "model";
-  /** Shown with the item when it is selected. */
-  hint: string;
-  /** Edit-menu title override (defaults to `Set <label>`). */
-  menuLabel?: string;
-  /** Raw text to prefill the edit input with when the value is unset. */
-  defaultText?: string;
-  /** Pretty-print a value for display. */
-  format: (v: unknown) => string;
-  /** Raw text used to prefill the edit input. */
-  toEdit: (v: unknown) => string;
-  /** Parse user input into a typed value. undefined = invalid. */
-  parse: (input: string) => unknown | undefined;
-}
-
-const SETTINGS: SettingDef[] = [
-  {
-    key: "taskModel",
-    label: "Model",
-    type: "model",
-    hint: "Model for background wiki tasks (provider/id).",
-    menuLabel: "Task model — provider/id, empty = session model",
-    format: (v) => {
-      const m = v as { provider: string; id: string } | undefined;
-      return m ? `${m.provider}/${m.id}` : "(session model)";
-    },
-    toEdit: (v) => {
-      const m = v as { provider: string; id: string } | undefined;
-      return m ? `${m.provider}/${m.id}` : "";
-    },
-    parse: (input) => parseModelRef(input),
-  },
-  {
-    key: "synthesisMaxTokens",
-    label: "Synthesis Tokens",
-    type: "number",
-    hint: "Max output tokens for wiki synthesis runs.",
-    defaultText: "16384",
-    format: (v) => (v != null ? String(v) : "16384 (default)"),
-    toEdit: (v) => (v != null ? String(v) : "16384"),
-    parse: (input) => {
-      const n = Number(input);
-      if (!Number.isFinite(n) || n <= 0) return undefined;
-      return Math.floor(n);
-    },
-  },
-  {
-    key: "trajectories",
-    label: "Trajectories",
-    type: "boolean",
-    hint: "Capture agent trajectories into the vault.",
-    format: (v) => (v ? "ON" : "OFF"),
-    toEdit: () => "",
-    parse: (input) => Boolean(Boolean(input) && /on|true|1/i.test(input)),
-  },
-  {
-    key: "notices",
-    label: "Notices",
-    type: "boolean",
-    hint: "Show wiki recall/observation notice lines in chat.",
-    format: (v) => (v != null ? (v ? "ON" : "OFF") : "ON (default)"),
-    toEdit: () => "",
-    parse: (input) => Boolean(Boolean(input) && /on|true|1/i.test(input)),
-  },
-  {
-    key: "ambientPersonalVault",
-    label: "Ambient Personal",
-    type: "boolean",
-    hint: "Include the personal vault in ambient session context.",
-    format: (v) => (v != null ? (v ? "ON" : "OFF") : "host-dependent"),
-    toEdit: () => "",
-    parse: (input) => Boolean(Boolean(input) && /on|true|1/i.test(input)),
-  },
-  {
-    key: "synthesisLanguage",
-    label: "Synthesis Language",
-    type: "string",
-    hint: "Language for synthesized wiki content.",
-    defaultText: "en",
-    format: (v) => (v ? String(v) : "en (default)"),
-    toEdit: (v) => (v ? String(v) : "en"),
-    parse: (input) => {
-      const trimmed = input.trim();
-      return trimmed || undefined;
-    },
-  },
-  {
-    key: "semanticWeight",
-    label: "Semantic Weight",
-    type: "number",
-    hint: "0–1 weight for embedding (semantic) recall.",
-    defaultText: "0.5",
-    format: (v) => (v != null ? String(v) : "0.5 (default)"),
-    toEdit: (v) => (v != null ? String(v) : "0.5"),
-    parse: (input) => {
-      const n = Number(input);
-      if (!Number.isFinite(n) || n < 0 || n > 1) return undefined;
-      return n;
-    },
-  },
-  {
-    key: "recallLinksThreshold",
-    label: "Recall Links",
-    type: "number",
-    hint: "Max recall links shown when the vault is large.",
-    defaultText: "50",
-    format: (v) => (v != null ? String(v) : "50 (default)"),
-    toEdit: (v) => (v != null ? String(v) : "50"),
-    parse: (input) => {
-      const n = Number(input);
-      if (!Number.isFinite(n) || n <= 0) return undefined;
-      return Math.floor(n);
-    },
-  },
-  {
-    key: "recallSkillInlineMax",
-    label: "Skill Inline Max",
-    type: "number",
-    hint: "Max characters inlined from recall into skill prompts.",
-    defaultText: "1600",
-    format: (v) => (v != null ? String(v) : "1600 (default)"),
-    toEdit: (v) => (v != null ? String(v) : "1600"),
-    parse: (input) => {
-      const n = Number(input);
-      if (!Number.isFinite(n) || n <= 0) return undefined;
-      return Math.floor(n);
-    },
-  },
-  {
-    key: "embeddingProvider",
-    label: "Embedding Provider",
-    type: "string",
-    hint: "Embedding provider (e.g. openai). Empty = embeddings disabled.",
-    defaultText: "openai",
-    format: (v) => (v ? String(v) : "(disabled)"),
-    toEdit: (v) => (v ? String(v) : ""),
-    parse: (input) => input.trim() || undefined,
-  },
-  {
-    key: "embeddingModel",
-    label: "Embedding Model",
-    type: "string",
-    hint: "Embedding model id.",
-    defaultText: "text-embedding-3-small",
-    format: (v) => (v ? String(v) : "text-embedding-3-small"),
-    toEdit: (v) => (v ? String(v) : "text-embedding-3-small"),
-    parse: (input) => input.trim() || undefined,
-  },
-  {
-    key: "embeddingBaseUrl",
-    label: "Embedding Base URL",
-    type: "string",
-    hint: "Custom embeddings API base URL (optional).",
-    defaultText: "",
-    format: (v) => (v ? String(v) : "—"),
-    toEdit: (v) => (v ? String(v) : ""),
-    parse: (input) => input.trim() || undefined,
-  },
-  {
-    key: "embeddingApiKeyEnv",
-    label: "Embedding API Key Env",
-    type: "string",
-    hint: "Environment variable name holding the embeddings API key.",
-    defaultText: "OPENAI_API_KEY",
-    format: (v) => (v ? String(v) : "OPENAI_API_KEY (default)"),
-    toEdit: (v) => (v ? String(v) : "OPENAI_API_KEY"),
-    parse: (input) => input.trim() || undefined,
-  },
-];
-
 function isInsideHome(cwd: string): boolean {
   return cwd.startsWith(homedir());
 }
@@ -240,14 +62,11 @@ function isInsideHome(cwd: string): boolean {
  * Map effective settings + sources to pi-tui SettingItems.
  *
  * Exported for tests. `notify` is used by edit menus to report invalid input
- * without closing the menu. `tui` is the lazily-resolved TUI module (issue
- * #369); when absent (hosts without pi-tui, or unit tests of the pure
- * mapping) non-boolean items simply get no submenu — the screen is read-only.
+ * without closing the menu.
  */
 export function buildSettingItems(
   sources: Record<string, { value: unknown; source: string }>,
   notify: (message: string, type?: "error") => void,
-  tui?: TuiModule,
 ): SettingItem[] {
   return SETTINGS.map((def) => {
     const entry = sources[def.key];
@@ -261,14 +80,14 @@ export function buildSettingItems(
       description: describeSetting(def, source),
     };
 
-    if (def.type === "boolean" || !tui) {
+    if (def.type === "boolean") {
       item.values = ["OFF", "ON"];
       return item;
     }
 
     item.submenu = (_display, done) => {
-      const sub = makeInputSubmenu(tui, def.menuLabel ?? `Set ${def.label}`, def.toEdit(value));
-      sub.input.onSubmit = (raw: string) => {
+      const sub = new InputSubmenu(def.menuLabel ?? `Set ${def.label}`, def.toEdit(value));
+      sub.input.onSubmit = (raw) => {
         const trimmed = raw.trim();
         if (def.type === "model") {
           if (!trimmed) {
@@ -301,11 +120,6 @@ export function buildSettingItems(
   });
 }
 
-function describeSetting(def: SettingDef, source: string): string {
-  const where = source === "default" ? "Not set — using default." : `Set in ${source} settings.`;
-  return `${def.hint}\n${where}`;
-}
-
 /**
  * Parse the display string a SettingItem cycled/edited into back into the
  * typed value to persist.
@@ -326,63 +140,47 @@ function buildSettingsListTheme(theme: Theme): SettingsListTheme {
   };
 }
 
-/**
- * Title + single-line input. SettingsList forwards all key input here.
- * Built from the lazily-resolved TUI module (issue #369).
- */
-function makeInputSubmenu(tui: TuiModule, label: string, initialValue: string): TuiComponent {
-  const { Container, Input, Text } = tui;
+/** Title + single-line input. SettingsList forwards all key input here. */
+class InputSubmenu extends Container {
+  readonly input: Input;
 
-  class InputSubmenu extends Container {
-    input: TuiComponent;
-
-    constructor(label: string, initialValue: string) {
-      super();
-      this.addChild(new Text(label, 0, 0));
-      this.input = new Input();
-      // Type the prefill instead of setValue(): setValue keeps the cursor at 0,
-      // which makes backspace no-op and typed input land before the prefill.
-      if (initialValue) this.input.handleInput(initialValue);
-      this.addChild(this.input);
-    }
-
-    handleInput(data: string): void {
-      this.input.handleInput(data);
-    }
+  constructor(label: string, initialValue: string) {
+    super();
+    this.addChild(new Text(label, 0, 0));
+    this.input = new Input();
+    // Type the prefill instead of setValue(): setValue keeps the cursor at 0,
+    // which makes backspace no-op and typed input land before the prefill.
+    if (initialValue) this.input.handleInput(initialValue);
+    this.addChild(this.input);
   }
 
-  return new InputSubmenu(label, initialValue);
+  handleInput(data: string): void {
+    this.input.handleInput(data);
+  }
 }
 
-/**
- * Header + settings list. ui.custom gives this component focus.
- * Built from the lazily-resolved TUI module (issue #369).
- */
-function makeSettingsScreen(tui: TuiModule, title: string, list: TuiComponent): TuiComponent {
-  const { Container, Spacer, Text } = tui;
+/** Header + settings list. ui.custom gives this component focus. */
+class SettingsScreen extends Container {
+  private list: SettingsList;
+  private titleText: Text;
 
-  class SettingsScreen extends Container {
-    private titleText: TuiComponent;
-
-    constructor(title: string, list: TuiComponent) {
-      super();
-      this.titleText = new Text(title, 0, 0);
-      this.addChild(this.titleText);
-      this.addChild(new Spacer(1));
-      this.addChild(list);
-    }
-
-    handleInput(data: string): void {
-      list.handleInput(data);
-    }
-
-    /** Update the header line in place (scope changes re-target it live). */
-    setTitle(title: string): void {
-      this.titleText.setText(title);
-    }
+  constructor(title: string, list: SettingsList) {
+    super();
+    this.list = list;
+    this.titleText = new Text(title, 0, 0);
+    this.addChild(this.titleText);
+    this.addChild(new Spacer(1));
+    this.addChild(list);
   }
 
-  return new SettingsScreen(title, list);
+  handleInput(data: string): void {
+    this.list.handleInput(data);
+  }
+
+  /** Update the header line in place (scope changes re-target it live). */
+  setTitle(title: string): void {
+    this.titleText.setText(title);
+  }
 }
 
 /** Build the header title for the scope currently being written to. */
@@ -405,18 +203,6 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
     return;
   }
 
-  // Lazy TUI resolution (issue #369): hosts without pi-tui degrade here
-  // instead of failing at extension load time.
-  const tui = await loadPiTui();
-  const missing = missingTuiExports(tui, ["Container", "Input", "SettingsList", "Spacer", "Text"]);
-  if (tui === null || missing.length > 0) {
-    ui.notify(
-      `LLM Wiki: ${tuiUnavailableReason(missing)}. Edit settings.json directly instead.`,
-      "warning",
-    );
-    return;
-  }
-
   // The editable Scope row re-targets where subsequent writes land; the
   // picker / inside-home heuristic only chooses the starting value.
   let writeScope = scope;
@@ -428,22 +214,19 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
     description:
       "Where edits are written. Global \u2192 ~/.pi/agent/settings.json \u00b7 Project \u2192 .pi/settings.json (this folder).",
   };
-  const items = [
-    scopeItem,
-    ...buildSettingItems(loadTaskConfigSources(cwd), ui.notify.bind(ui), tui),
-  ];
+  const items = [scopeItem, ...buildSettingItems(loadTaskConfigSources(cwd), ui.notify.bind(ui))];
   // Tracks the effective value so the reload note fires on actual changes.
   let prevTrajectories = trajectoriesEnabled(loadTaskConfig(cwd));
 
-  let list: TuiComponent;
-  let screenRef: TuiComponent;
+  let list: SettingsList | undefined;
+  let screenRef: SettingsScreen | undefined;
 
   await ui.custom((_tui, theme, _keybindings, close) => {
-    list = new tui.SettingsList(
+    list = new SettingsList(
       items,
       items.length,
       buildSettingsListTheme(theme),
-      (id: string, display: string) => {
+      (id, display) => {
         if (!list) return;
         // Scope row: re-target writes; nothing is persisted for it.
         if (id === "scope") {
@@ -478,20 +261,20 @@ async function showSettingsTui(ui: Ui, cwd: string, scope: SettingScope): Promis
         // "(session model)"; "0.50" becomes "0.5").
         list.updateValue(id, def.format(value));
         // trajectories gates tool registration at startup, so a live toggle
-        // cannot add/remove the 3 tools mid-session — say so on real changes.
+        // cannot add/remove the 3 tools mid-session \u2014 say so on real changes.
         if (def.key === "trajectories") {
           const next = Boolean(value);
           if (next !== prevTrajectories) {
             prevTrajectories = next;
             ui.notify(
-              "LLM Wiki: trajectory tools register at startup — new value applies after a reload",
+              "LLM Wiki: trajectory tools register at startup \u2014 new value applies after a reload",
             );
           }
         }
       },
       () => close(),
     );
-    screenRef = makeSettingsScreen(tui, scopeTitle(writeScope), list);
+    screenRef = new SettingsScreen(scopeTitle(writeScope), list);
     return screenRef;
   }, OVERLAY_OPTS);
 }
