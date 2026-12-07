@@ -1,6 +1,6 @@
 ---
 name: llm-wiki
-description: Build and maintain a persistent, interlinked Obsidian-compatible markdown wiki using Karpathy's LLM Wiki pattern. Extension-backed with auto-generated metadata, guardrails, and 14 custom tools (+3 opt-in agent-trajectory tools).
+description: Build and maintain a persistent, interlinked Obsidian-compatible markdown wiki using Karpathy's LLM Wiki pattern. Extension-backed with auto-generated metadata, guardrails, and 16 custom tools (+3 opt-in agent-trajectory tools).
 whenToUse: Call wiki_recall at task start to find relevant wiki pages. Call wiki_retro at task end to save new insights. When agent-trajectory working-memory is enabled (opt-in, /wiki-trajectories on), also call wiki_recall_skill at task start to find reusable skills / past cases ("have I done this before?") and wiki_capture_trajectory after non-trivial tasks to record how you solved them. The extension injects a brief status line, but explicit calls with task-specific terms get better results.
 ---
 
@@ -218,6 +218,8 @@ Use these directly — they handle scaffolding, bookkeeping, recall, and capture
 - `wiki_search` — Search registry for existing pages
 - `wiki_lint` — Health check (orphans, missing, contradictions, gaps)
 - `wiki_status` — Instant stats
+- `wiki_topics` — Report topic-map drift (registry count vs links on the map)
+- `wiki_topics_generate` — Rebuild the topic map page from the registry
 - `wiki_rebuild_meta` — Force metadata rebuild
 - `wiki_log_event` — Record a custom event
 - `wiki_watch` — Schedule auto-updates

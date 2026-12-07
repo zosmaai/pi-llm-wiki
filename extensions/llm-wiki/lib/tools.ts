@@ -19,6 +19,7 @@ import { reindexQmdVault } from "./qmd-indexing.js";
 import type { Runtime } from "./runtime.js";
 import { captureFile, captureText, captureUrl } from "./source-packet.js";
 import { loadTaskConfig, parseModelRef, resolveWikilinkValidation } from "./task-config.js";
+import { generateTopicMap, reportTopicMap } from "./topic-map.js";
 import {
   detectVaultFormat,
   fmtDate,
@@ -1408,6 +1409,136 @@ export function registerWikiWatch(pi: ExtensionAPI): void {
           label: config.label,
           cronLine,
           installed: false,
+        } as Record<string, unknown>,
+      };
+    },
+  });
+}
+
+// ─── 11. wiki_topics ─────────────────────────────────────
+
+export function registerWikiTopics(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "wiki_topics",
+    label: "Wiki Topics",
+    description:
+      "Report topic-map drift: registry count vs page links on the map, plus unplaced pages.",
+    promptSnippet: "Check the topic map for drift",
+    promptGuidelines: [
+      "Use wiki_topics to check whether the vault's topic map page matches the registry.",
+    ],
+    parameters: Type.Object({
+      path: Type.Optional(
+        Type.String({
+          description:
+            'Topic map page id (e.g. "syntheses/topic-map"). Default: auto-discover the page with a ## Summary topic table.',
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const paths = getPaths(ctx.cwd);
+      const vaultCheck = requireVault(paths);
+      if (!vaultCheck.ok) {
+        return {
+          content: [{ type: "text", text: vaultCheck.reason }],
+          details: { error: vaultCheck.reason } as Record<string, unknown>,
+          isError: true,
+        };
+      }
+      const config = loadTaskConfig(ctx.cwd);
+      const report = reportTopicMap(paths, {
+        path: params.path,
+        lang: config.synthesisLanguage,
+      });
+      return {
+        content: [{ type: "text", text: report.text }],
+        details: {
+          mapPage: report.mapPage,
+          registryCount: report.registryCount,
+          linksOnMap: report.linksOnMap,
+          unplacedCount: report.unplacedCount,
+        } as Record<string, unknown>,
+      };
+    },
+  });
+}
+
+// ─── 12. wiki_topics_generate ────────────────────────────
+
+export function registerWikiTopicsGenerate(pi: ExtensionAPI, runtime?: Runtime): void {
+  pi.registerTool({
+    name: "wiki_topics_generate",
+    label: "Wiki Topics Generate",
+    description:
+      'Rebuild the topic map page from the registry. Placement lives in meta/map-plan.json; pages missing from placement are listed under a "not placed yet" heading instead of being dropped.',
+    promptSnippet: "Generate the topic map page from the registry",
+    promptGuidelines: [
+      "Use wiki_topics_generate after ingest or placement edits to sync the topic map page with the registry.",
+    ],
+    parameters: Type.Object({
+      path: Type.Optional(
+        Type.String({
+          description:
+            'Target page id (e.g. "syntheses/topic-map"). Default: the discovered map page, else syntheses/topic-map.',
+        }),
+      ),
+      group_by: Type.Optional(
+        Type.String({
+          enum: ["type"],
+          description:
+            '"type": mechanically place unplaced pages into page-type sections (bootstraps map-plan.json).',
+        }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const paths = getPaths(ctx.cwd);
+      const vaultCheck = inspectWritableVault(paths);
+      if (!vaultCheck.ok) {
+        return {
+          content: [
+            { type: "text", text: `Wiki vault error: ${vaultCheck.diagnostics[0].message}` },
+          ],
+          details: {
+            error: vaultCheck.diagnostics[0].code,
+            diagnostics: vaultCheck.diagnostics,
+          } as Record<string, unknown>,
+          isError: true,
+        };
+      }
+      const config = loadTaskConfig(ctx.cwd);
+      const result = generateTopicMap(paths, {
+        path: params.path,
+        groupByType: params.group_by === "type",
+        lang: config.synthesisLanguage,
+      });
+      if (!result.ok) {
+        return {
+          content: [{ type: "text", text: result.report }],
+          details: { error: result.report } as Record<string, unknown>,
+          isError: true,
+        };
+      }
+      appendEvent(paths, {
+        kind: "topics_generate",
+        page: result.pageId,
+        placed: result.placed ?? 0,
+        unplaced: result.unplaced ?? 0,
+        created: result.created ?? false,
+      });
+      // Register the regenerated page so retrieval + embeddings can see it.
+      if (runtime) {
+        scheduleReindex(runtime, { hasUI: ctx.hasUI, ui: ctx.ui }, paths);
+      } else {
+        rebuildMetadataLight(paths);
+      }
+      return {
+        content: [{ type: "text", text: result.report }],
+        details: {
+          page: result.pageId,
+          created: result.created,
+          placed: result.placed,
+          unplaced: result.unplaced,
+          sections: result.sections,
         } as Record<string, unknown>,
       };
     },

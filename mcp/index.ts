@@ -37,6 +37,8 @@ import {
   retroOperation,
   searchOperation,
   statusOperation,
+  topicsGenerateOperation,
+  topicsOperation,
   watchOperation,
 } from "./operations.js";
 
@@ -244,6 +246,78 @@ server.registerTool(
           text: JSON.stringify(status, null, 2),
         },
       ],
+    };
+  },
+);
+
+// ---- wiki_topics ----
+
+server.registerTool(
+  "wiki_topics",
+  {
+    description:
+      "Report topic-map drift: registry count vs page links on the map, plus unplaced pages. " +
+      "The topic map is the wiki page with a `## Summary` table (| # | Topic | Subtopic | What is inside | Pages |); " +
+      "it is auto-discovered when no path is given.",
+    inputSchema: z.object({
+      path: z
+        .string()
+        .optional()
+        .describe(
+          'Topic map page id (e.g. "syntheses/topic-map"). Default: auto-discover the map page.',
+        ),
+    }),
+  },
+  async ({ path }) => {
+    const paths = getPaths();
+    const result = topicsOperation(paths, { path });
+    return {
+      content: [{ type: "text" as const, text: result.report }],
+      ...(result.isError ? { isError: true } : {}),
+    };
+  },
+);
+
+// ---- wiki_topics_generate ----
+
+server.registerTool(
+  "wiki_topics_generate",
+  {
+    description:
+      "Rebuild the topic map page from the registry. Placement (page → section) lives in " +
+      ".llm-wiki/meta/map-plan.json; pages missing from placement are listed under a " +
+      '"not placed yet" heading instead of being dropped. group_by="type" mechanically ' +
+      "places unplaced pages into page-type sections (bootstraps the placement file).",
+    inputSchema: z.object({
+      path: z
+        .string()
+        .optional()
+        .describe(
+          'Target page id (e.g. "syntheses/topic-map"). Default: the discovered map page, else syntheses/topic-map.',
+        ),
+      group_by: z
+        .enum(["type"])
+        .optional()
+        .describe('"type": mechanically place unplaced pages into page-type sections.'),
+    }),
+  },
+  async ({ path, group_by }) => {
+    if (!hasVault()) {
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: "No wiki vault found. Set WIKI_ROOT or run wiki_bootstrap first.",
+          },
+        ],
+        isError: true,
+      };
+    }
+    const paths = getPaths();
+    const result = await topicsGenerateOperation(paths, { path, group_by });
+    return {
+      content: [{ type: "text" as const, text: result.report }],
+      ...(result.isError ? { isError: true } : {}),
     };
   },
 );

@@ -4,7 +4,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { bootstrapVault } from "./lib/bootstrap.js";
 import { installGuardrails } from "./lib/guardrails.js";
 import { scheduleReindex } from "./lib/indexing.js";
-import { buildAgentStartInjection, normalizeSystemPrompt } from "./lib/inject.js";
+import {
+  appendWikiStatus,
+  buildAgentStartInjection,
+  buildVolatileTailMessage,
+  normalizeSystemPrompt,
+  WIKI_STATUS_TEXT,
+} from "./lib/inject.js";
 import {
   buildSessionNotice,
   createReminderState,
@@ -41,6 +47,8 @@ import {
   registerWikiReindexEmbeddings,
   registerWikiSearch,
   registerWikiStatus,
+  registerWikiTopics,
+  registerWikiTopicsGenerate,
   registerWikiWatch,
 } from "./lib/tools.js";
 import { registerWikiTrajectoriesCommand } from "./lib/trajectories-command.js";
@@ -60,7 +68,7 @@ import { applySessionStartStatus } from "./lib/visible-status.js";
 /**
  * @zosmaai/pi-llm-wiki — LLM Wiki extension for Pi
  *
- * Registers 14 custom tools and installs guardrails (+3 agent-trajectory tools
+ * Registers 16 custom tools and installs guardrails (+3 agent-trajectory tools
  * when `llm-wiki.trajectories` is enabled — opt-in, off by default, issue #80):
  * - wiki_recall (layered: personal + project vaults)
  * - wiki_retro (lightweight: single markdown file)
@@ -111,6 +119,8 @@ export function registerWikiExtension(
   registerWikiSearch(pi);
   registerWikiLint(pi, runtime);
   registerWikiStatus(pi);
+  registerWikiTopics(pi);
+  registerWikiTopicsGenerate(pi, runtime);
   registerWikiRebuildMeta(pi, runtime);
   registerWikiReindex(pi);
   registerWikiReindexEmbeddings(pi, runtime);
@@ -379,8 +389,36 @@ Then call wiki_bootstrap with the inferred topic and mode to finalize the setup.
       }
     }
 
-    // Split into a cache-stable system prompt (static footer only) and a
-    // volatile tail message (issue #92). See lib/inject.ts for the contract.
+    // Inject the wiki-status footer. pi 1.5+ (issue #348): set the keyed
+    // `wiki_status` prompt SECTION instead of returning `systemPrompt` — a
+    // returned systemPrompt REPLACES the whole prompt for the run, so
+    // sections contributed by extensions whose handler runs AFTER ours would
+    // be silently dropped from the model's prompt (they still appear in the
+    // transcript, so the loss is invisible). Keyed sections are diffed
+    // against the transcript, which also makes the injection inherently
+    // idempotent (issue #87): re-setting the same value is a no-op.
+    // `systemPromptOptions` is absent on hosts that predate it (pi < 1.5) and
+    // on oh-my-pi, which keep the legacy string-append path below.
+    const promptOptions:
+      | { forceSystemPrompt?: string; sections?: Record<string, string> }
+      | undefined = event.systemPromptOptions;
+    if (promptOptions?.sections) {
+      const message = buildVolatileTailMessage([dynamicContext]);
+      if (promptOptions.forceSystemPrompt === undefined) {
+        promptOptions.sections.wiki_status = WIKI_STATUS_TEXT;
+        return message ? { message } : undefined;
+      }
+      // A forced prompt renders as opaque content — sections are ignored —
+      // so fall back to appending the footer to the forced text.
+      return {
+        ...(message ? { message } : {}),
+        systemPrompt: appendWikiStatus(promptOptions.forceSystemPrompt),
+      };
+    }
+
+    // Legacy hosts (pi < 1.5, oh-my-pi): split into a cache-stable system
+    // prompt (static footer only) and a volatile tail message (issue #92).
+    // See lib/inject.ts for the contract.
     const priorSystemPrompt = normalizeSystemPrompt(event.systemPrompt);
     const { systemPrompt, message } = buildAgentStartInjection(priorSystemPrompt, [dynamicContext]);
 

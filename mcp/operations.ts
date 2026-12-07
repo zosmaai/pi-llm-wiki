@@ -47,6 +47,7 @@ import {
   resolveWikilinkValidation,
 } from "../extensions/llm-wiki/lib/task-config.js";
 import { buildPageBody, RESERVED_FRONTMATTER } from "../extensions/llm-wiki/lib/tools.js";
+import { generateTopicMap, reportTopicMap } from "../extensions/llm-wiki/lib/topic-map.js";
 import { fmtDate, readJson, slugify, type VaultPaths } from "../extensions/llm-wiki/lib/utils.js";
 import {
   inspectVaultFormat,
@@ -432,6 +433,87 @@ export async function lintOperation(
   }
   const report = await runWikiLint(paths, autoFix);
   return { ok: true, report };
+}
+
+/**
+ * Shared topic-map operations (issue #333): drift report and regeneration.
+ * Thin wrappers over lib/topic-map.js — the exact code the Pi tools run.
+ */
+export function topicsOperation(
+  paths: VaultPaths,
+  input: { path?: string },
+): {
+  report: string;
+  isError?: boolean;
+  details?: Record<string, unknown>;
+} {
+  if (!existsSync(join(paths.dotWiki, "config.json"))) {
+    return {
+      report: "No wiki vault found. Set WIKI_ROOT or run wiki_bootstrap first.",
+      isError: true,
+    };
+  }
+  const config = loadTaskConfig(paths.root);
+  const result = reportTopicMap(paths, { path: input.path, lang: config.synthesisLanguage });
+  return {
+    report: result.text,
+    details: {
+      mapPage: result.mapPage,
+      registryCount: result.registryCount,
+      linksOnMap: result.linksOnMap,
+      unplacedCount: result.unplacedCount,
+    },
+  };
+}
+
+export async function topicsGenerateOperation(
+  paths: VaultPaths,
+  input: { path?: string; group_by?: "type" },
+): Promise<{
+  report: string;
+  isError?: boolean;
+  details?: Record<string, unknown>;
+}> {
+  const vaultCheck = inspectWritableVault(paths);
+  if (!vaultCheck.ok) {
+    return {
+      report: `Wiki vault error: ${vaultCheck.diagnostics[0].message}`,
+      isError: true,
+    };
+  }
+  const config = loadTaskConfig(paths.root);
+  const result = generateTopicMap(paths, {
+    path: input.path,
+    groupByType: input.group_by === "type",
+    lang: config.synthesisLanguage,
+  });
+  if (!result.ok) return { report: result.report, isError: true };
+  appendEvent(paths, {
+    kind: "topics_generate",
+    page: result.pageId,
+    placed: result.placed ?? 0,
+    unplaced: result.unplaced ?? 0,
+    created: result.created ?? false,
+  });
+  const projection = projectionOutcome(rebuildMetadata(paths));
+  if (!projection.ok) {
+    return {
+      report: `⚠️ Map written but metadata rebuild had issues — ${projection.diagnostics
+        .map((d) => `${d.code}: ${d.message}`)
+        .join("; ")}`,
+    };
+  }
+  await scheduleLexicalQmd(paths);
+  return {
+    report: result.report,
+    details: {
+      page: result.pageId,
+      created: result.created,
+      placed: result.placed,
+      unplaced: result.unplaced,
+      sections: result.sections,
+    },
+  };
 }
 
 /**

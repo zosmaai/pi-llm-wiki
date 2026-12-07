@@ -1,11 +1,17 @@
 /**
- * System-prompt context injection primitives (issues #87, #92).
+ * System-prompt context injection primitives (issues #87, #92, #348).
  *
  * The `before_agent_start` hook augments the chained system prompt with a
- * visible wiki-status footer. This module isolates that append so it can be
- * unit-tested for idempotency — a turn that aborts (network error / ESC) and is
- * retried can carry the prior injection forward, and a naive append stacks the
- * footer 2x, 3x, ...
+ * visible wiki-status footer. Since pi 1.5 the footer rides in the structured
+ * prompt sections (`systemPromptOptions.sections.wiki_status`, issue #348):
+ * a handler that RETURNS `systemPrompt` replaces the whole prompt for the run,
+ * silently dropping sections other extensions contribute, and keyed sections
+ * are diffed against the transcript instead. Hosts whose event lacks
+ * `systemPromptOptions` (pi < 1.5, oh-my-pi) keep the legacy string-append
+ * path below, which is why this module still isolates that append for
+ * idempotency — a turn that aborts (network error / ESC) and is retried can
+ * carry the prior injection forward, and a naive append stacks the footer
+ * 2x, 3x, ...
  *
  * It also owns the cache-safety split (issue #92): VOLATILE per-turn context
  * (recall results, one-time topic-inference directive) must never enter the
@@ -15,9 +21,19 @@
  * is the single, pure decision point for that split.
  */
 
+/**
+ * The inner text of the wiki-status footer.
+ *
+ * pi wraps each `systemPromptOptions.sections` value in an XML tag keyed by
+ * the section name, so the sections path (issue #348) sets this text under the
+ * `wiki_status` key. The legacy string-append path wraps it in
+ * `WIKI_STATUS_BLOCK` below — the model sees the same footer either way.
+ */
+export const WIKI_STATUS_TEXT =
+  "LLM Wiki active — use wiki_recall for deeper search, wiki_observe to record observations, wiki_retro to save insights.";
+
 /** The always-injected wiki-status footer (sans surrounding whitespace). */
-export const WIKI_STATUS_BLOCK =
-  "<wiki_status>LLM Wiki active — use wiki_recall for deeper search, wiki_observe to record observations, wiki_retro to save insights.</wiki_status>";
+export const WIKI_STATUS_BLOCK = `<wiki_status>${WIKI_STATUS_TEXT}</wiki_status>`;
 
 /**
  * Append the wiki-status footer to a system prompt — idempotently (issue #87).
@@ -51,6 +67,22 @@ export interface WikiRecallMessage {
   display: false;
 }
 
+/**
+ * Build the hidden tail message from volatile blocks (issue #92). Blocks are
+ * trimmed, emptied entries dropped, and survivors joined with a blank line.
+ * Returns undefined when nothing survives — no message is emitted.
+ */
+export function buildVolatileTailMessage(
+  dynamicBlocks: Array<string | undefined>,
+): WikiRecallMessage | undefined {
+  const content = dynamicBlocks
+    .map((b) => b?.trim())
+    .filter((b): b is string => Boolean(b))
+    .join("\n\n");
+  if (!content) return undefined;
+  return { customType: WIKI_RECALL_MESSAGE_TYPE, content, display: false };
+}
+
 /** Result of the cache-safe split for one `before_agent_start` turn. */
 export interface AgentStartInjection {
   /**
@@ -81,13 +113,7 @@ export function buildAgentStartInjection(
   dynamicBlocks: Array<string | undefined>,
 ): AgentStartInjection {
   const systemPrompt = appendWikiStatus(normalizeSystemPrompt(baseSystemPrompt));
-  const content = dynamicBlocks
-    .map((b) => b?.trim())
-    .filter((b): b is string => Boolean(b))
-    .join("\n\n");
-  if (!content) return { systemPrompt };
-  return {
-    systemPrompt,
-    message: { customType: WIKI_RECALL_MESSAGE_TYPE, content, display: false },
-  };
+  const message = buildVolatileTailMessage(dynamicBlocks);
+  if (!message) return { systemPrompt };
+  return { systemPrompt, message };
 }

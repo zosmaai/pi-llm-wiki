@@ -192,7 +192,7 @@ describe("applySessionStartStatus (issues #77 + #83 + #84)", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]).toEqual({
       key: "llm-wiki",
-      value: "🧠 LLM Wiki (13 tools, observe + recall active)",
+      value: "🧠 LLM Wiki (15 tools, observe + recall active)",
     });
     expect(calls[1]).toEqual({
       key: MODEL_STATUS_KEY,
@@ -215,7 +215,7 @@ describe("applySessionStartStatus (issues #77 + #83 + #84)", () => {
     expect(calls[1].key).toBe(MODEL_STATUS_KEY);
   });
 
-  it("emits the 16-tools label when trajectoriesOn is true", () => {
+  it("emits the 18-tools label when trajectoriesOn is true", () => {
     const rt = new Runtime();
     const { ui, calls } = fakeUi();
     applySessionStartStatus({
@@ -224,7 +224,7 @@ describe("applySessionStartStatus (issues #77 + #83 + #84)", () => {
       trajectoriesOn: true,
       sessionModelId: undefined,
     });
-    expect(calls[0].value).toBe("🧠 LLM Wiki (16 tools, trajectory + observe + recall active)");
+    expect(calls[0].value).toBe("🧠 LLM Wiki (18 tools, trajectory + observe + recall active)");
   });
 
   // ↑ Default-on / explicit-on coverage. ↓ The actual #83 regression contract.
