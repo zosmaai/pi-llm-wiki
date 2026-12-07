@@ -293,8 +293,9 @@ export function readJson<T>(path: string, defaultValue: T): T {
   }
 }
 
-/** Write JSON file atomically. */
+/** Write JSON file. Creates missing parent directories first (issue #303). */
 export function writeJson(path: string, data: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, "utf-8");
 }
 

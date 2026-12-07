@@ -133,6 +133,20 @@ export const SETTINGS: SettingDef[] = [
     },
   },
   {
+    key: "verificationStaleDays",
+    label: "Verification Stale Days",
+    type: "number",
+    hint: "Days before lint flags pages as verification-outdated.",
+    defaultText: "90",
+    format: (v) => (v != null ? String(v) : "90 (default)"),
+    toEdit: (v) => (v != null ? String(v) : "90"),
+    parse: (input) => {
+      const n = Number(input);
+      if (!Number.isFinite(n) || n < 1) return undefined;
+      return Math.floor(n);
+    },
+  },
+  {
     key: "embeddingProvider",
     label: "Embedding Provider",
     type: "string",

@@ -399,6 +399,14 @@ export function registerWikiIngest(pi: ExtensionAPI, runtime?: Runtime): void {
         const resolved = await runtime.resolveModel(ctx, override);
         if (resolved.ok) {
           const launchCtx = { hasUI: ctx.hasUI, ui: ctx.ui };
+          // Fallback notify for background reports (issue #303): when nextTurn
+          // delivery fails, point the user at the durable copy in meta/.
+          // Built from the synchronously captured launchCtx so a stale ctx
+          // proxy cannot throw here.
+          const reportNotify =
+            launchCtx.hasUI && launchCtx.ui
+              ? (message: string) => launchCtx.ui?.notify(message, "info")
+              : undefined;
           for (const s of sources) {
             runtime.launchTask(launchCtx, `ingest:${s.id}`, async () => {
               const committed = await runIngestSynthesis({
@@ -436,7 +444,9 @@ export function registerWikiIngest(pi: ExtensionAPI, runtime?: Runtime): void {
               }
               // Persistent, user-visible completion report (issue #77) in
               // addition to the transient toast above. Notices-gated.
-              runtime.report(committed ? `✅ ${summary}` : `⚠️ ${summary}`);
+              runtime.report(committed ? `✅ ${summary}` : `⚠️ ${summary}`, {
+                notify: reportNotify,
+              });
             });
           }
           return {
@@ -894,7 +904,10 @@ export function registerWikiLint(pi: ExtensionAPI, runtime?: Runtime): void {
         label: `lint:${paths.root}`,
         started:
           "\u{1F9F9} LLM Wiki: lint started in the background — the health report will be posted with your next message.",
-        work: async () => runWikiLint(paths, params.auto_fix === true),
+        work: async () =>
+          runWikiLint(paths, params.auto_fix === true, {
+            verificationStaleDays: runtime?.config?.verificationStaleDays,
+          }),
       });
     },
   });

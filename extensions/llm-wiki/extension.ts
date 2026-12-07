@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { bootstrapVault } from "./lib/bootstrap.js";
 import { installGuardrails } from "./lib/guardrails.js";
+import { scheduleReindex } from "./lib/indexing.js";
 import {
   appendWikiStatus,
   buildAgentStartInjection,
@@ -26,6 +27,7 @@ import {
 } from "./lib/recall.js";
 import { registerWikiRetro } from "./lib/retro.js";
 import { type Runtime, registerBackgroundRuntime } from "./lib/runtime.js";
+import { rebuildIfStale } from "./lib/staleness.js";
 import {
   autoRecallEnabled,
   loadTaskConfig,
@@ -212,6 +214,29 @@ export function registerWikiExtension(
       return;
     }
 
+    // External-change recovery (issue #339): pages can change on disk without
+    // the extension — `git pull` from another machine, Obsidian hand edits —
+    // and the registry otherwise only rebuilds after OUR writes. Pull the
+    // mtime trigger here so the first recall of the session sees fresh
+    // metadata. Best-effort: a failed check must never break session start.
+    try {
+      const { status, projection } = rebuildIfStale(paths);
+      if (status.stale && projection?.ok) {
+        if (noticesEnabled(runtime.config)) {
+          ctx.ui.setStatus(
+            "llm-wiki",
+            "🧠 Wiki metadata rebuilt — pages changed outside pi-llm-wiki (git pull / Obsidian)",
+          );
+        }
+        // Mirror the turn_end guardrail: keep the generated QMD index and
+        // embeddings consistent after a rebuild. Coalesced + non-blocking;
+        // a no-op when nothing is configured.
+        scheduleReindex(runtime, { hasUI: ctx.hasUI, ui: ctx.ui }, paths);
+      }
+    } catch {
+      // Staleness detection is best-effort; never break session start.
+    }
+
     // Surface the "wiki active" badge and the active background task model
     // (issue #69), both gated by `llm-wiki.notices` (issue #77, regression
     // fixed in #83, helper extracted in #84). The `ensureConfig` above the
@@ -256,6 +281,15 @@ export function registerWikiExtension(
     const paths = resolveVaultPaths(process.cwd());
     if (!existsSync(join(paths.dotWiki, "config.json"))) {
       return;
+    }
+
+    // External-change recovery (issue #339), per-turn secondary check: a
+    // mid-session `git pull` (or Obsidian edit) must be visible to the recall
+    // that runs below in the same turn. Cheap mtime-only scan; best-effort.
+    try {
+      rebuildIfStale(paths);
+    } catch {
+      // Best-effort — never break the agent-start path.
     }
 
     // pi 1.4.0 split this event into a union: `prompt` exists only on the

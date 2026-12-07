@@ -194,6 +194,15 @@ export interface TaskConfig {
    * Custom types use a generic page template (no per-type templates).
    */
   customTypes?: Record<string, string>;
+
+  /**
+   * Lint finding threshold (issue #314): pages whose last verification/update
+   * (`verified`/`updated` frontmatter) is older than this many days are
+   * reported by wiki_lint as "Verification outdated". Report-only — lint never
+   * deletes or rewrites pages because of it. Default 90. Clamped to a positive
+   * integer when read from settings.
+   */
+  verificationStaleDays?: number;
 }
 
 export const TASK_DEFAULTS: TaskConfig = {};
@@ -352,6 +361,11 @@ function readNamespacedConfig(path: string): Partial<TaskConfig> {
         }
       }
       if (Object.keys(valid).length) out.customTypes = valid;
+    }
+
+    const verificationDays = section.verificationStaleDays;
+    if (typeof verificationDays === "number" && Number.isFinite(verificationDays)) {
+      out.verificationStaleDays = Math.max(1, Math.floor(verificationDays));
     }
 
     return out;
@@ -547,6 +561,7 @@ const KNOWN_KEYS = [
   "synthesisMaxTokens",
   "wikilinkValidation",
   "customTypes",
+  "verificationStaleDays",
 ] as const;
 
 export function loadTaskConfigSources(

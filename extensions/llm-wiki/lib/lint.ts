@@ -1,5 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  DEFAULT_VERIFICATION_STALE_DAYS,
+  daysBetween,
+  formatUtcDate,
+  latestRecencyDate,
+  parseFreshness,
+} from "./freshness.js";
 import { createKnowledgeDocument, serializeKnowledgeDocument } from "./knowledge-document.js";
 import { buildResolvedBacklinks, buildWikilinkIndex } from "./knowledge-links.js";
 import { repairLegacyKnowledgeDocuments } from "./legacy-repair.js";
@@ -16,8 +23,18 @@ import {
 /**
  * Wiki health scan. Extracted verbatim from tools.ts (issue #77) so the Pi tool
  * and the MCP server run the exact same lint implementation (Phase 1 of #221).
+ *
+ * Freshness findings (issue #314, report-only — lint never deletes or rewrites
+ * pages because of them): pages past `stale_after`, `superseded` pages without
+ * a `superseded_by` pointer, and pages whose last verification/update
+ * (`verified`/`updated`) is older than `verificationStaleDays` (default 90).
  */
-export async function runWikiLint(paths: VaultPaths, autoFix: boolean): Promise<string> {
+export async function runWikiLint(
+  paths: VaultPaths,
+  autoFix: boolean,
+  opts: { verificationStaleDays?: number } = {},
+): Promise<string> {
+  const verificationThreshold = opts.verificationStaleDays ?? DEFAULT_VERIFICATION_STALE_DAYS;
   assertWritableVault(paths);
   const qmdStatus = await readQmdIndexStatus(paths);
   let repair: ReturnType<typeof repairLegacyKnowledgeDocuments> | undefined;
@@ -82,6 +99,10 @@ export async function runWikiLint(paths: VaultPaths, autoFix: boolean): Promise<
   }
 
   let orphans = 0;
+  let stalePages = 0;
+  let supersededWithoutPointer = 0;
+  let outdatedVerification = 0;
+  const now = new Date();
   for (const page of pages) {
     if (inbound[page.id] === 0) {
       orphans++;
@@ -90,6 +111,39 @@ export async function runWikiLint(paths: VaultPaths, autoFix: boolean): Promise<
     if (page.body.includes("⚠️ **Contradiction")) {
       contradictions++;
       findings.push(`Contradiction flagged in ${page.id}`);
+    }
+    // Freshness findings (issue #314). Report-only: nothing here is auto-fixed
+    // or deleted — retirement is an authoring decision.
+    const freshness = parseFreshness({
+      stale_after: page.frontmatter.stale_after,
+      status: page.frontmatter.status,
+      verified: page.frontmatter.verified,
+      updated: page.frontmatter.updated,
+      superseded_by: page.extensions.superseded_by,
+    });
+    if (freshness.verdict === "stale") {
+      stalePages++;
+      findings.push(
+        freshness.staleAfter
+          ? `Stale: ${page.id} — stale_after ${freshness.staleAfter} has passed`
+          : `Stale: ${page.id} — stale_after has passed`,
+      );
+    }
+    if (freshness.retired === "superseded" && !freshness.supersededBy) {
+      supersededWithoutPointer++;
+      findings.push(
+        `Superseded without pointer: ${page.id} — add a superseded_by field naming the replacement`,
+      );
+    }
+    // Verification age: the latest valid `verified`/`updated` date. Pages with
+    // no date signal at all are not flagged here (verdict `unknown` is recall's
+    // concern, not a lint finding).
+    const lastTouched = latestRecencyDate([page.frontmatter.verified, page.frontmatter.updated]);
+    if (lastTouched && daysBetween(lastTouched, now) > verificationThreshold) {
+      outdatedVerification++;
+      findings.push(
+        `Verification outdated: ${page.id} — last verified/updated ${formatUtcDate(lastTouched)} (> ${verificationThreshold} days ago)`,
+      );
     }
   }
 
@@ -144,6 +198,9 @@ export async function runWikiLint(paths: VaultPaths, autoFix: boolean): Promise<
     `- Orphans: ${orphans}`,
     `- Missing pages: ${missingPages}`,
     `- Contradictions: ${contradictions}`,
+    `- Stale: ${stalePages}`,
+    `- Superseded without pointer: ${supersededWithoutPointer}`,
+    `- Verification outdated: ${outdatedVerification}`,
     autoFix ? `- Missing-page fixes applied: ${fixesApplied}` : "",
     repair?.repaired ? `- Legacy pages repaired: ${repair.repaired}` : "",
     repair?.manifestPath ? `- Repair manifest: ${repair.manifestPath}` : "",
@@ -204,6 +261,9 @@ export async function runWikiLint(paths: VaultPaths, autoFix: boolean): Promise<
     `- Orphans: ${orphans}`,
     `- Missing: ${missingPages}`,
     `- Contradictions: ${contradictions}`,
+    `- Stale: ${stalePages}`,
+    `- Superseded w/o pointer: ${supersededWithoutPointer}`,
+    `- Verification outdated: ${outdatedVerification}`,
     autoFix ? `- Missing-page fixes: ${fixesApplied}` : "",
     repair?.repaired ? `- Legacy pages repaired: ${repair.repaired}` : "",
     "",
