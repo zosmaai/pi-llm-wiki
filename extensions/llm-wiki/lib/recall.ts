@@ -10,6 +10,12 @@ import {
   readEmbeddingStore,
   resolveEmbedder,
 } from "./embeddings.js";
+import {
+  type FreshnessVerdict,
+  type PageFreshness,
+  parseFreshness,
+  type RetirementStatus,
+} from "./freshness.js";
 import { parseKnowledgeDocument } from "./knowledge-document.js";
 import type { Registry } from "./metadata.js";
 import type { Runtime } from "./runtime.js";
@@ -40,6 +46,20 @@ export interface RecallResult {
   vaultLabel?: string;
   /** Relevance score (higher = better match). Used for filtering auto-injected results. */
   score: number;
+  /**
+   * Temporal freshness verdict (issue #314): `fresh` | `stale` | `unknown`.
+   * `unknown` means no `stale_after` and no recency signal — do NOT trust it
+   * as fresh evidence without reading the page.
+   */
+  freshness?: FreshnessVerdict;
+  /**
+   * True when the page carries a retirement status (`superseded`,
+   * `deprecated`, `void`, or `archived` when opted in). Retired pages are
+   * demoted below fresh candidates but never removed (issue #314).
+   */
+  deprecated?: boolean;
+  /** Page id that supersedes this one, when recorded via `superseded_by`. */
+  superseded_by?: string;
 }
 
 type Scored = {
@@ -50,6 +70,10 @@ type Scored = {
   bestChunkPreview: string;
   /** Cosine similarity to the query vector (0 when no semantic context). */
   semCos: number;
+  /** Retirement status when the page is retired (issue #314); else null. */
+  retired: RetirementStatus | null;
+  /** Full freshness verdict metadata (issue #314). */
+  freshness: PageFreshness;
 };
 
 // ─── Hybrid (lexical + semantic) ranking ─────────────────
@@ -374,12 +398,22 @@ function chunkPage(body: string): PageChunk[] {
 function parsePage(
   path: string,
   id: string,
-): { frontmatter: Record<string, unknown>; body: string } | undefined {
+):
+  | {
+      frontmatter: Record<string, unknown>;
+      extensions: Record<string, unknown>;
+      body: string;
+    }
+  | undefined {
   if (!existsSync(path)) return undefined;
   const content = readFileSync(path, "utf-8");
   const result = parseKnowledgeDocument(content, `${id}.md`);
   if (!result.ok) return undefined;
-  return { frontmatter: result.document.frontmatter, body: result.document.body };
+  return {
+    frontmatter: result.document.frontmatter,
+    extensions: result.document.extensions,
+    body: result.document.body,
+  };
 }
 
 function pagePreview(content: string): string {
@@ -450,10 +484,27 @@ function extractExpansionTerms(
     .map(([term]) => term);
 }
 
+/** Per-search options for {@link searchWiki} (issue #314). */
+export interface SearchWikiOptions {
+  /**
+   * Include pages with `status: archived` in results. Archived pages are
+   * excluded by default; when included they are demoted and flagged like the
+   * other retirement statuses.
+   */
+  includeArchived?: boolean;
+}
+
 /**
  * Search a single vault's registry for pages matching a query.
  * Returns up to `maxResults` matches, each with a content preview.
  * Results below `minScore` are excluded (default 0 = no filtering).
+ *
+ * Freshness handling (issue #314): every candidate gets a freshness verdict
+ * (`freshness` metadata on results). `archived` pages are skipped unless
+ * `includeArchived` is set; `superseded`/`deprecated`/`void` pages are kept
+ * but demoted below fresh candidates (stable partition, score order preserved
+ * within each group) so the model can decide rather than silently trusting
+ * retired or stale evidence.
  */
 export function searchWiki(
   paths: VaultPaths,
@@ -461,6 +512,7 @@ export function searchWiki(
   maxResults = 5,
   minScore = 0,
   semantic?: SemanticContext,
+  opts: SearchWikiOptions = {},
 ): RecallResult[] {
   const registry = readJson<Registry>(join(paths.meta, "registry.json"), {
     version: "1.0",
@@ -486,6 +538,28 @@ export function searchWiki(
     if (pageExists && !parsed) continue;
     const frontmatter = parsed?.frontmatter ?? {};
     const body = parsed?.body ?? "";
+
+    // Freshness verdict (issue #314). The page FILE is authoritative when it
+    // parses (a removed field stays removed); the registry entry is the
+    // fallback for pages whose body is missing/unreadable. `superseded_by`
+    // lives in extensions (non-standard field) on the parsed document and is
+    // copied into registry entries by buildRegistry.
+    const freshness = parsed
+      ? parseFreshness({
+          stale_after: parsed.frontmatter.stale_after,
+          status: parsed.frontmatter.status,
+          verified: parsed.frontmatter.verified,
+          updated: parsed.frontmatter.updated,
+          superseded_by: parsed.extensions.superseded_by,
+        })
+      : parseFreshness({
+          stale_after: entry.stale_after,
+          status: entry.status,
+          verified: entry.verified,
+          updated: entry.updated,
+          superseded_by: entry.superseded_by,
+        });
+    if (freshness.retired === "archived" && !opts.includeArchived) continue;
 
     let score = 0;
 
@@ -560,6 +634,8 @@ export function searchWiki(
         pagePath,
         bestChunkPreview: bestChunkContent ? chunkPreview(bestChunkHeading, bestChunkContent) : "",
         semCos,
+        retired: freshness.retired,
+        freshness,
       });
     }
   }
@@ -606,11 +682,20 @@ export function searchWiki(
     }
   }
 
-  // Re-sort after expansion + semantic scoring
-  scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  // Re-sort after expansion + semantic scoring. Retired pages (superseded /
+  // deprecated / void — issue #314) sort below fresh candidates via a stable
+  // partition; each group keeps its score order, so pages WITHOUT retirement
+  // metadata rank exactly as before (the comparator reduces to the original
+  // score/id ordering for them).
+  scored.sort(
+    (a, b) =>
+      Number(Boolean(a.retired)) - Number(Boolean(b.retired)) ||
+      b.score - a.score ||
+      a.id.localeCompare(b.id),
+  );
   const top = scored.filter((s) => s.score >= minScore).slice(0, maxResults);
 
-  return top.map(({ id, entry, pagePath, score, bestChunkPreview }) => {
+  return top.map(({ id, entry, pagePath, score, bestChunkPreview, retired, freshness }) => {
     let preview = bestChunkPreview;
     if (!preview && existsSync(pagePath)) {
       // Fallback: no chunk matched, show page intro
@@ -624,6 +709,9 @@ export function searchWiki(
       preview,
       path: pagePath,
       score,
+      freshness: freshness.verdict,
+      deprecated: retired !== null,
+      ...(freshness.supersededBy !== undefined ? { superseded_by: freshness.supersededBy } : {}),
     };
   });
 }
@@ -638,6 +726,7 @@ export function searchWiki(
  * @param minScore - Minimum relevance score (default 0 = no filter).
  * @param includePersonal - Whether to search the personal vault (default true).
  *   Auto-injection should pass false to avoid personal-vault contamination.
+ * @param opts - Per-search options (see {@link SearchWikiOptions}).
  */
 export function searchWikiLayered(
   primaryPaths: VaultPaths,
@@ -646,9 +735,10 @@ export function searchWikiLayered(
   minScore = 0,
   includePersonal = true,
   semantic?: SemanticContext,
+  opts: SearchWikiOptions = {},
 ): RecallResult[] {
   // Search primary vault
-  const primaryResults = searchWiki(primaryPaths, query, maxResults, minScore, semantic);
+  const primaryResults = searchWiki(primaryPaths, query, maxResults, minScore, semantic, opts);
 
   // If primary is already the personal vault, no layered search needed
   if (isPersonalVault(primaryPaths)) return primaryResults;
@@ -658,7 +748,7 @@ export function searchWikiLayered(
   if (includePersonal) {
     const personalPaths = getPersonalWikiPaths();
     if (existsSync(join(personalPaths.dotWiki, "config.json"))) {
-      personalResults = searchWiki(personalPaths, query, maxResults, minScore, semantic);
+      personalResults = searchWiki(personalPaths, query, maxResults, minScore, semantic, opts);
     }
   }
 
@@ -678,8 +768,13 @@ export function searchWikiLayered(
     }
   }
 
-  // Score-descending (stable sort keeps personal-first order on ties).
-  merged.sort((a, b) => b.score - a.score);
+  // Score-descending, with retired pages demoted below fresh candidates across
+  // BOTH vaults (issue #314). The comparator reduces to plain score-descending
+  // for non-retired results, so the personal-first tie order is unchanged for
+  // them (stable sort).
+  merged.sort(
+    (a, b) => Number(Boolean(a.deprecated)) - Number(Boolean(b.deprecated)) || b.score - a.score,
+  );
 
   return merged.slice(0, maxResults);
 }
@@ -747,7 +842,7 @@ export async function searchWikiHybrid(
   maxResults = 5,
   minScore = 0,
   includePersonal = true,
-  opts: { config?: TaskConfig; embedder?: Embedder } = {},
+  opts: { config?: TaskConfig; embedder?: Embedder; includeArchived?: boolean } = {},
 ): Promise<RecallResult[]> {
   // Pure-lexical fast path: no semantic signal anywhere => no embedding call.
   let anyEmbeddings = storeHasEntries(primaryPaths);
@@ -758,14 +853,34 @@ export async function searchWikiHybrid(
     }
   }
   if (!anyEmbeddings) {
-    return searchWikiLayered(primaryPaths, query, maxResults, minScore, includePersonal);
+    return searchWikiLayered(
+      primaryPaths,
+      query,
+      maxResults,
+      minScore,
+      includePersonal,
+      undefined,
+      {
+        includeArchived: opts.includeArchived,
+      },
+    );
   }
 
   const embedder = opts.embedder ?? (opts.config ? resolveEmbedder(opts.config) : undefined);
   if (!embedder) {
     // Embeddings exist but no embedder configured to embed the query: fall back
     // to pure lexical rather than guess. (Degrades gracefully.)
-    return searchWikiLayered(primaryPaths, query, maxResults, minScore, includePersonal);
+    return searchWikiLayered(
+      primaryPaths,
+      query,
+      maxResults,
+      minScore,
+      includePersonal,
+      undefined,
+      {
+        includeArchived: opts.includeArchived,
+      },
+    );
   }
 
   let semantic: SemanticContext | undefined;
@@ -780,7 +895,9 @@ export async function searchWikiHybrid(
     semantic = undefined;
   }
 
-  return searchWikiLayered(primaryPaths, query, maxResults, minScore, includePersonal, semantic);
+  return searchWikiLayered(primaryPaths, query, maxResults, minScore, includePersonal, semantic, {
+    includeArchived: opts.includeArchived,
+  });
 }
 
 /**
@@ -836,6 +953,25 @@ function linkSnippet(preview: string): string {
   const oneLine = preview.replace(/\s+/g, " ").trim();
   if (!oneLine) return "";
   return oneLine.length > LINKS_SNIPPET_MAX ? `${oneLine.slice(0, LINKS_SNIPPET_MAX)}…` : oneLine;
+}
+
+/**
+ * One-line freshness/deprecation annotation for rendered recall results
+ * (issue #314). Only stale or retired results are annotated, so pages without
+ * date/retirement metadata render byte-for-byte as before. The annotation
+ * lets the model decide rather than silently trusting stale evidence.
+ */
+function freshnessAnnotation(r: RecallResult): string {
+  const notes: string[] = [];
+  if (r.freshness === "stale") notes.push("⚠️ stale — stale_after has passed");
+  if (r.deprecated) {
+    notes.push(
+      r.superseded_by
+        ? `⚠️ superseded by [[${r.superseded_by}]]`
+        : "⚠️ retired page (superseded/deprecated/void)",
+    );
+  }
+  return notes.join(" · ");
 }
 
 /**
@@ -951,8 +1087,10 @@ export function formatRecallContext(
       const vaultTag = r.vaultLabel ? ` ${r.vaultLabel}` : "";
       const snippet = linkSnippet(r.preview);
       const tail = snippet ? ` — ${snippet}` : "";
+      const annotation = freshnessAnnotation(r);
+      const annotTag = annotation ? ` — ${annotation}` : "";
       lines.push(
-        `${i + 1}. **[[${r.id}]]** — *${r.type}* — score ${r.score.toFixed(1)}${vaultTag} — ${r.title}${tail}`,
+        `${i + 1}. **[[${r.id}]]** — *${r.type}* — score ${r.score.toFixed(1)}${vaultTag} — ${r.title}${tail}${annotTag}`,
       );
       // Surface a read-resolvable path so expansion is a single, first-try
       // `read` (issue: wikilink ids aren't resolvable by the file read tool).
@@ -984,6 +1122,10 @@ export function formatRecallContext(
   for (const r of results) {
     const vaultTag = r.vaultLabel ? ` ${r.vaultLabel}` : "";
     lines.push(`- **[[${r.id}]]** — *${r.type}* — ${r.title}${vaultTag}`);
+    // Freshness/deprecation flag (issue #314): stale or retired pages get an
+    // explicit warning line so the model does not trust them silently.
+    const annotation = freshnessAnnotation(r);
+    if (annotation) lines.push(`  ${annotation}`);
     // Skills/case carve-out: inline the body (adherence > context-economy). Only
     // here does the default path deviate from the pre-fix small-vault render —
     // and only when a skill/case matched (i.e. the trajectories feature is on),
@@ -1024,6 +1166,7 @@ export function registerWikiRecall(pi: ExtensionAPI, runtime?: Runtime): void {
       "Search the wiki for pages relevant to a query. " +
       "Returns matching page IDs, titles, types, and content previews (small vaults) " +
       "or a ranked list of links to expand with `read` (large vaults, two-stage recall). " +
+      "Results may carry freshness flags (stale / superseded / retired) — weigh them accordingly. " +
       "Called automatically at session start — use explicitly to dig deeper.",
     promptSnippet: "Recall wiki knowledge relevant to the current task",
     promptGuidelines: [
@@ -1036,6 +1179,13 @@ export function registerWikiRecall(pi: ExtensionAPI, runtime?: Runtime): void {
       }),
       max_results: Type.Optional(
         Type.Number({ description: "Max results (default: 5, max: 10)", default: 5 }),
+      ),
+      include_archived: Type.Optional(
+        Type.Boolean({
+          description:
+            "Include pages with status: archived in results (default: excluded). Retired pages (superseded/deprecated/void) are always recalled but demoted and flagged.",
+          default: false,
+        }),
       ),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -1065,6 +1215,7 @@ export function registerWikiRecall(pi: ExtensionAPI, runtime?: Runtime): void {
       if (runtime) runtime.ensureConfig(ctx.cwd ?? paths.root);
       const results = await searchWikiHybrid(paths, params.query, maxResults, 0, true, {
         config: runtime?.config,
+        includeArchived: params.include_archived === true,
       });
 
       if (results.length === 0) {
@@ -1097,7 +1248,9 @@ export function registerWikiRecall(pi: ExtensionAPI, runtime?: Runtime): void {
             const vault = r.vaultLabel ? ` ${r.vaultLabel}` : "";
             const snippet = linkSnippet(r.preview);
             const tail = snippet ? ` — ${snippet}` : "";
-            return `${i + 1}. [[${r.id}]] — ${r.title} (${r.type}, score ${r.score.toFixed(1)})${vault}\n   Path: ${r.path}${tail}`;
+            const annotation = freshnessAnnotation(r);
+            const annotTag = annotation ? ` — ${annotation}` : "";
+            return `${i + 1}. [[${r.id}]] — ${r.title} (${r.type}, score ${r.score.toFixed(1)})${vault}${annotTag}\n   Path: ${r.path}${tail}`;
           })
           .join("\n");
         const text =
@@ -1126,7 +1279,9 @@ export function registerWikiRecall(pi: ExtensionAPI, runtime?: Runtime): void {
             text: `Found ${results.length} wiki page(s) matching "${params.query}"${layerTag}:\n\n${results
               .map((r) => {
                 const vault = r.vaultLabel ? ` ${r.vaultLabel}` : "";
-                return `## [[${r.id}]] — ${r.title}${vault}\nType: ${r.type}\nPath: ${r.path}\n\n${r.preview}`;
+                const annotation = freshnessAnnotation(r);
+                const annotLine = annotation ? `\n${annotation}` : "";
+                return `## [[${r.id}]] — ${r.title}${vault}\nType: ${r.type}${annotLine}\nPath: ${r.path}\n\n${r.preview}`;
               })
               .join("\n\n---\n\n")}${diagnosticText}`,
           },
