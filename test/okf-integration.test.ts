@@ -10,9 +10,11 @@ import {
   serializeKnowledgeDocument,
 } from "../extensions/llm-wiki/lib/knowledge-document.js";
 import { rebuildMetadata } from "../extensions/llm-wiki/lib/metadata.js";
+import { drainBackgroundTasks } from "../extensions/llm-wiki/lib/runtime.js";
 import { ensureVaultStructure, getVaultPaths, readJson } from "../extensions/llm-wiki/lib/utils.js";
 
 const vaultRoots: string[] = [];
+const harnessPis: ExtensionAPI[] = [];
 function createVault(config: Record<string, unknown>) {
   const root = join(import.meta.dirname, "..", "tmp", `okf-int-${Date.now()}-${Math.random()}`);
   vaultRoots.push(root);
@@ -22,7 +24,10 @@ function createVault(config: Record<string, unknown>) {
   writeFileSync(join(paths.meta, "events.jsonl"), "");
   return paths;
 }
-afterEach(() => {
+afterEach(async () => {
+  // Drain fire-and-forget background tasks (qmd recovery) before deleting the
+  // temp vaults, or a late write can fail the rmSync with ENOTEMPTY under load.
+  for (const pi of harnessPis.splice(0)) await drainBackgroundTasks(pi);
   for (const root of vaultRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -52,6 +57,7 @@ function registerFullExtensionHarness(root: string) {
     registerCommand: () => {},
     sendMessage: (message: unknown) => messages.push(message),
   } as unknown as ExtensionAPI;
+  harnessPis.push(pi);
 
   const registerCwd = process.cwd();
   const registerHome = process.env.WIKI_HOME;

@@ -23,6 +23,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import extension from "../extensions/llm-wiki/index.js";
 import { rebuildMetadata } from "../extensions/llm-wiki/lib/metadata.js";
+import { drainBackgroundTasks } from "../extensions/llm-wiki/lib/runtime.js";
 import { detectStaleMetadata, rebuildIfStale } from "../extensions/llm-wiki/lib/staleness.js";
 import {
   ensureVaultStructure,
@@ -31,11 +32,14 @@ import {
 } from "../extensions/llm-wiki/lib/utils.js";
 
 const vaultRoots: string[] = [];
-afterEach(() => {
+const harnessPis: ExtensionAPI[] = [];
+afterEach(async () => {
   // session_start fires a fire-and-forget QMD index recovery (runtime.launchTask)
-  // that can still be writing into the temp vault when this cleanup runs, so a
-  // plain rmdir can hit ENOTEMPTY on a late write under CI load. Retry the
-  // removal so an in-flight recovery task can't fail an otherwise-passing test.
+  // that can still be writing into the temp vault when this cleanup runs. Drain
+  // every background task first — the retry-only approach lost the race under
+  // CI load (ENOTEMPTY on meta/qmd, release run 47964961557) — then remove with
+  // retries as a belt for any other late write.
+  for (const pi of harnessPis.splice(0)) await drainBackgroundTasks(pi);
   for (const root of vaultRoots.splice(0))
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
@@ -97,6 +101,7 @@ function extensionHarness(root: string) {
     registerCommand: () => {},
     sendMessage: () => {},
   } as unknown as ExtensionAPI;
+  harnessPis.push(pi);
 
   const registerCwd = process.cwd();
   const registerHome = process.env.WIKI_HOME;

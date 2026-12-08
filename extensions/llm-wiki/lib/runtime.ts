@@ -5,6 +5,11 @@ import { raceWithTimeout } from "./subagent.js";
 import { loadTaskConfig, noticesEnabled, TASK_DEFAULTS, type TaskConfig } from "./task-config.js";
 import { resolveVaultPaths } from "./utils.js";
 
+// Runtime keyed by the pi API that owns it, so callers holding only the fake
+// pi (test harnesses) can drain the background tasks the extension starts
+// internally without a reference to the Runtime itself.
+const runtimesByApi = new WeakMap<ExtensionAPI, Runtime>();
+
 /**
  * Background-task runtime for the LLM Wiki (issue #64, part of #63).
  *
@@ -387,6 +392,7 @@ export class Runtime {
  */
 export function registerBackgroundRuntime(pi: ExtensionAPI): Runtime {
   const runtime = new Runtime();
+  runtimesByApi.set(pi, runtime);
   // Attach the API so background tasks can emit visible completion reports
   // (issue #77). Done here (not in the constructor) to keep Runtime testable.
   runtime.pi = pi;
@@ -411,4 +417,16 @@ export function registerBackgroundRuntime(pi: ExtensionAPI): Runtime {
   });
 
   return runtime;
+}
+
+/**
+ * Await every in-flight background task started for `pi` (qmd recovery,
+ * embeddings, ingest workers) with no timeout budget — unlike the
+ * session_shutdown drain, which abandons work past 1.9s. Tests use this to
+ * settle fire-and-forget tasks before deleting temp vaults, so cleanup can
+ * never race a late write (ENOTEMPTY under CI load, issue #339). No-op when
+ * `pi` has no runtime.
+ */
+export async function drainBackgroundTasks(pi: ExtensionAPI): Promise<void> {
+  await runtimesByApi.get(pi)?.awaitAll();
 }
