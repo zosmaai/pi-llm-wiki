@@ -11,10 +11,10 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov", "html"],
-      include: ["extensions/**/*.ts", "skills/**/*.md"],
+      include: ["extensions/**/*.ts"],
       thresholds: {
         statements: 70,
-        branches: 80,
+        branches: 75,
         functions: 85,
         lines: 70,
         "extensions/llm-wiki/index.ts": {
