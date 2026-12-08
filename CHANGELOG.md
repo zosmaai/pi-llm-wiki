@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.12.7] - 2026-12-08
+
+### Added
+- Release 0.12.7
+
+
 ### Added
 - **`llm-wiki.autoRecall` opt-out for automatic recall** (Issue #262): a new setting to disable the per-turn `before_agent_start` recall injection while keeping the `wiki_recall` tool, the MCP tools, and the `/wiki-*` commands registered and fully usable for explicit use. Default `true` (backward compatible); set `"autoRecall": false` to run the wiki as a deliberately-invoked research tool alongside another memory system. Distinct from `notices` (UI visibility) and `ambientPersonalVault` (personal-vault fallback) — this directly gates the recall search + injection in `index.ts`. Surfaces in `/wiki-settings` via the settings source tracker. Tests in `test/auto-recall.test.ts` cover the resolver's default/honored polarity and the settings parse (including non-boolean rejection).
 - **oh-my-pi (`omp`) host support** alongside pi, from one codebase and with no hard fork. `@oh-my-pi/pi-coding-agent` rewrites `@mariozechner/pi-*` and bare `typebox` specifiers onto its own bundled packages, so the extension module graph is unchanged; what differed was the on-disk config layout and slash-command discovery.
