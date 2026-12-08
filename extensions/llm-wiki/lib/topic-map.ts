@@ -573,7 +573,9 @@ function prettifyType(type: string): string {
 }
 
 function escCell(text: string): string {
-  return text.replace(/\|/g, "\\|");
+  // Escape the pipe that delimits table columns, then strip CR/LF so a title
+  // can't split the row it lands in (js/incomplete-sanitization).
+  return text.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 }
 
 function readRegistryOrRebuild(paths: VaultPaths): Registry | undefined {
