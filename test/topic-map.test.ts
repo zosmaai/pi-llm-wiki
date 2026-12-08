@@ -360,6 +360,16 @@ describe("wiki_topics_generate", () => {
     expect(raw).not.toContain("Alpha\nBeta");
   });
 
+  it("escapes backslashes so they can't escape the cell delimiter", () => {
+    const paths = makeVault();
+    writeRegistry(paths, { "concepts/a": { type: "concept", title: "De\\lt" } });
+    const result = generateTopicMap(paths);
+    expect(result.ok).toBe(true);
+    const raw = readFileSync(join(paths.wiki, "syntheses", "topic-map.md"), "utf-8");
+    // The single backslash in the title is doubled in the generated output.
+    expect(raw).toContain("- [[concepts/a]] — De\\\\lt");
+  });
+
   it("localizes headers from synthesisLanguage", () => {
     const paths = makeVault();
     writeRegistry(paths, THREE_PAGES);
