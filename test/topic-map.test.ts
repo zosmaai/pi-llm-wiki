@@ -348,6 +348,28 @@ describe("wiki_topics_generate", () => {
     expect(result.report).toContain("Invalid topic map path");
   });
 
+  it("collapses newlines in titles so a row can't be split", () => {
+    const paths = makeVault();
+    writeRegistry(paths, { "concepts/a": { type: "concept", title: "Alpha\nBeta" } });
+    const result = generateTopicMap(paths);
+    expect(result.ok).toBe(true);
+    expect(result.unplaced).toBe(1);
+    const raw = readFileSync(join(paths.wiki, "syntheses", "topic-map.md"), "utf-8");
+    // The title newline is collapsed to a space, keeping the bullet on one line.
+    expect(raw).toContain("- [[concepts/a]] — Alpha Beta");
+    expect(raw).not.toContain("Alpha\nBeta");
+  });
+
+  it("escapes backslashes so they can't escape the cell delimiter", () => {
+    const paths = makeVault();
+    writeRegistry(paths, { "concepts/a": { type: "concept", title: "De\\lt" } });
+    const result = generateTopicMap(paths);
+    expect(result.ok).toBe(true);
+    const raw = readFileSync(join(paths.wiki, "syntheses", "topic-map.md"), "utf-8");
+    // The single backslash in the title is doubled in the generated output.
+    expect(raw).toContain("- [[concepts/a]] — De\\\\lt");
+  });
+
   it("localizes headers from synthesisLanguage", () => {
     const paths = makeVault();
     writeRegistry(paths, THREE_PAGES);

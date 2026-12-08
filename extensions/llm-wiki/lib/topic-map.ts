@@ -573,7 +573,14 @@ function prettifyType(type: string): string {
 }
 
 function escCell(text: string): string {
-  return text.replace(/\|/g, "\\|");
+  // Make a title safe inside a GFM table cell. Escape backslashes first so the
+  // pipes added below aren't re-escaped, then escape the pipe that delimits
+  // columns, then collapse CR/LF so a title can't split the row it lands in.
+  // (js/incomplete-sanitization.)
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/[\r\n]+/g, " ");
 }
 
 function readRegistryOrRebuild(paths: VaultPaths): Registry | undefined {
