@@ -38,9 +38,7 @@ describe("npm package boundary", () => {
       for (const dir of ["dist", ".claude-plugin"]) {
         cpSync(join(rootDir, dir), join(copy, dir), { recursive: true });
       }
-      const mcp = JSON.parse(
-        readFileSync(join(copy, ".claude-plugin", ".mcp.json"), "utf8"),
-      );
+      const mcp = JSON.parse(readFileSync(join(copy, ".claude-plugin", ".mcp.json"), "utf8"));
       const server = mcp.mcpServers["llm-wiki"] as { command: string; args: string[] };
       const entry = server.args[0].replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, copy);
       const init = `${JSON.stringify({
