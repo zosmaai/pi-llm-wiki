@@ -3,6 +3,7 @@
   "private": true,
   "overrides": {
     "undici": "8.12.3",
+    "css-what": "^8.1.0",
     "zod": "^4.6.7",
     "@modelcontextprotocol/server": "2.4.0",
     "simple-git": "4.0.2",

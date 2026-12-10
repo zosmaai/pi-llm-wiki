@@ -33,6 +33,7 @@ Dependabot alerts sweep added the three below:
 | `@simple-git/argv-parser@1.1.1` | critical (GHSA-v5rq-49vh-5v5c) | `@tobilu/qmd` via `node-llama-cpp@3.20.0` via `simple-git@3.36.0` | 2.0.1 |
 | `simple-git@3.36.0` | critical (GHSA-x6jw-m9v5-85vh, GHSA-g4wm-2vf7-vfgr, GHSA-858h-whjf-mvg5) | same path | 4.0.1+ |
 | `undici@8.10.2` | high, 7 advisories, including TLS certificate validation bypass GHSA-2m5v-pch6-74hx | `@earendil-works/pi-coding-agent` pins it exact (1.0.1 and 1.4.0 both do) | 8.12.2+ |
+| `css-what@6.2.2` | 3 moderate (GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4): selector-AST stack overflow and raw-delimiter re-emission | `node-html-markdown` via `node-html-parser@6` via `css-select@5`, which holds a `^6.0.0` range with no fixed 6.x release | 8.1.0+ |
 | `tar@7.5.22` | high, 22 advisories (e.g. GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325) | `@tobilu/qmd` via `node-llama-cpp@3.20.0` via `cmake-js@8.0.x`, which declares `tar@^7.5.6` | 8.0.0+ |
 | `cross-spawn@7.0.6` | high (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) | `@tobilu/qmd` via `node-llama-cpp@3.20.0`, and the pi host / MCP SDK trees | 7.1.1+ |
 | `minimatch@11.0.9` | medium + low (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w) | `@earendil-works/pi-coding-agent` pins it exact at 11.0.9 | 11.0.10+ |
@@ -48,6 +49,7 @@ package, so we cannot apply it for you from inside our published manifest:
   "private": true,
   "overrides": {
     "undici": "8.12.3",
+    "css-what": "^8.1.0",
     "zod": "^4.6.7",
     "@modelcontextprotocol/server": "2.4.0",
     "simple-git": "4.0.2",
