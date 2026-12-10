@@ -42,7 +42,7 @@ describe("npm package boundary", () => {
         execFileSync("cat", [join(copy, ".claude-plugin", ".mcp.json")], { encoding: "utf8" }),
       );
       const server = mcp.mcpServers["llm-wiki"] as { command: string; args: string[] };
-      const entry = server.args[0].replace("${CLAUDE_PLUGIN_ROOT}", copy);
+      const entry = server.args[0].replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, copy);
       const init = `${JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
