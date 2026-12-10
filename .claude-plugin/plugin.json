@@ -9,6 +9,6 @@
   },
   "repository": "https://github.com/zosmaai/pi-llm-wiki",
   "license": "MIT",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json"
+  "mcpServers": "./.claude-plugin/.mcp.json",
+  "hooks": "./.claude-plugin/hooks/hooks.json"
 }

@@ -2,7 +2,7 @@
   "mcpServers": {
     "llm-wiki": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/mcp/index.js"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/mcp/index.bundle.mjs"]
     }
   }
 }

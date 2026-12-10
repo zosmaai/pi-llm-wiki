@@ -89,8 +89,9 @@ describe("package structure", () => {
     const plugin = JSON.parse(readFile(join(rootDir, ".claude-plugin", "plugin.json")));
     const marketplace = JSON.parse(readFile(join(rootDir, ".claude-plugin", "marketplace.json")));
     expect(plugin.version).toBe(pkg.version);
-    expect(plugin.mcpServers).toBe("./.mcp.json");
-    expect(plugin.hooks).toBe("./hooks/hooks.json");
+    // Claude Code resolves these relative to the plugin root (issue #382).
+    expect(existsSync(join(rootDir, plugin.mcpServers))).toBe(true);
+    expect(existsSync(join(rootDir, plugin.hooks))).toBe(true);
     for (const path of [
       ".claude-plugin",
       "hosts",

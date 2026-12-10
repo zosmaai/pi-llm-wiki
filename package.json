@@ -148,6 +148,7 @@
     "@types/node": "^26.6.3",
     "@vitest/coverage-v8": "^4.1.12",
     "astro": "^7.4.14",
+    "esbuild": "^0.28.2",
     "puppeteer": "^25.0.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"

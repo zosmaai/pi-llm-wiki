@@ -79,6 +79,9 @@ importers:
       astro:
         specifier: ^7.4.14
         version: 7.4.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       puppeteer:
         specifier: ^25.0.0
         version: 25.19.0(yauzl@2.10.0)
@@ -6646,7 +6649,6 @@ snapshots:
       '@esbuild/win32-arm64': 0.28.2
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
-    optional: true
 
   escalade@3.2.0: {}
 
