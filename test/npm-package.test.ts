@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -39,7 +39,7 @@ describe("npm package boundary", () => {
         cpSync(join(rootDir, dir), join(copy, dir), { recursive: true });
       }
       const mcp = JSON.parse(
-        execFileSync("cat", [join(copy, ".claude-plugin", ".mcp.json")], { encoding: "utf8" }),
+        readFileSync(join(copy, ".claude-plugin", ".mcp.json"), "utf8"),
       );
       const server = mcp.mcpServers["llm-wiki"] as { command: string; args: string[] };
       const entry = server.args[0].replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, copy);
