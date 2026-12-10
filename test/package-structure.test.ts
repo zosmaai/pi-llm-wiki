@@ -63,11 +63,13 @@ describe("package structure", () => {
   // even though its ^3.3.1 range allows the patch; and the legacy
   // @modelcontextprotocol/sdk reaches us as an optional peer of @google/genai
   // inside the pi host, which is already at its latest release, so there is no
-  // upstream upgrade lever.
+  // upstream upgrade lever. css-what 6.2.2 carries three moderate CVEs fixed
+  // only in 8.1.0, and css-select@5 (via node-html-markdown) has no 6.x fix.
   it("pins patched versions of vulnerable transitive dependencies (issue #321)", () => {
     const pkg = JSON.parse(readFile(join(rootDir, "package.json")));
     expect(pkg.pnpm.overrides).toEqual({
       undici: "8.12.3",
+      "css-what": "^8.1.0",
       zod: "^4.6.7",
       "@modelcontextprotocol/server": "2.4.0",
       "simple-git": "4.0.2",
@@ -89,8 +91,9 @@ describe("package structure", () => {
     const plugin = JSON.parse(readFile(join(rootDir, ".claude-plugin", "plugin.json")));
     const marketplace = JSON.parse(readFile(join(rootDir, ".claude-plugin", "marketplace.json")));
     expect(plugin.version).toBe(pkg.version);
-    expect(plugin.mcpServers).toBe("./.mcp.json");
-    expect(plugin.hooks).toBe("./hooks/hooks.json");
+    // Claude Code resolves these relative to the plugin root (issue #382).
+    expect(existsSync(join(rootDir, plugin.mcpServers))).toBe(true);
+    expect(existsSync(join(rootDir, plugin.hooks))).toBe(true);
     for (const path of [
       ".claude-plugin",
       "hosts",

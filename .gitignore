@@ -20,3 +20,4 @@ src/content/docs/harnesses.md
 src/content/docs/qmd-compatibility.md
 src/content/docs/retrieval-benchmark.md
 src/content/docs/dependency-security.md
+node_modules

@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { rootDir } from "./helpers.js";
 
@@ -13,6 +16,7 @@ describe("npm package boundary", () => {
     const packed = new Set(report[0].files.map(({ path }) => path.replaceAll("\\", "/")));
     for (const required of [
       "dist/mcp/index.js",
+      "dist/mcp/index.bundle.mjs",
       "dist/package.json",
       ".claude-plugin/plugin.json",
       ".claude-plugin/marketplace.json",
@@ -23,6 +27,40 @@ describe("npm package boundary", () => {
       "hosts/codex.config.toml.example",
     ]) {
       expect(packed, required).toContain(required);
+    }
+  }, 60_000);
+
+  it("boots the MCP server from a plugin copy without node_modules (issue #382)", () => {
+    execFileSync("pnpm", ["build:mcp"], { cwd: rootDir, stdio: "ignore" });
+    // Claude Code copies the plugin without node_modules; simulate that.
+    const copy = mkdtempSync(join(tmpdir(), "llm-wiki-plugin-"));
+    try {
+      for (const dir of ["dist", ".claude-plugin"]) {
+        cpSync(join(rootDir, dir), join(copy, dir), { recursive: true });
+      }
+      const mcp = JSON.parse(readFileSync(join(copy, ".claude-plugin", ".mcp.json"), "utf8"));
+      const server = mcp.mcpServers["llm-wiki"] as { command: string; args: string[] };
+      const entry = server.args[0].replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, copy);
+      const init = `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1" },
+        },
+      })}\n`;
+      const stdout = execFileSync(server.command, [entry], {
+        cwd: copy,
+        input: init,
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      const response = JSON.parse(stdout.trim().split("\n")[0]);
+      expect(response.result.serverInfo.name).toBe("llm-wiki");
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
     }
   }, 60_000);
 });
