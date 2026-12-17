@@ -51,7 +51,7 @@ package, so we cannot apply it for you from inside our published manifest:
     "undici": "8.12.3",
     "css-what": "^8.1.0",
     "zod": "^4.6.7",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "simple-git": "4.0.2",
     "@simple-git/argv-parser": "2.0.1",
     "tar": "^8.1.5",
@@ -90,7 +90,7 @@ carries the same map as `pnpm.overrides`, which is what makes
    by taking you to an unsupported version.
 2. **Overrides only take effect on a clean reinstall.** An incremental
    `npm install` over an existing tree leaves a stale nested copy that npm marks
-   `invalid: "2.4.0"`, and `npm audit` keeps reporting the old version. Delete
+   `invalid: "2.5.0"`, and `npm audit` keeps reporting the old version. Delete
    `node_modules` and `package-lock.json` as shown above.
 3. **`--omit=optional` does not silence the audit.** `npm audit` resolves from
    registry metadata, so `--omit=optional` removes `@tobilu/qmd` from
