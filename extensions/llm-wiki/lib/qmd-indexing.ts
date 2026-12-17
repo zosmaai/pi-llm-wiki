@@ -1284,9 +1284,7 @@ function isQmdIndexStateFile(value: unknown): value is QmdIndexStateFile {
 }
 
 type JsonArtifact<T> =
-  | { kind: "missing" }
-  | { kind: "valid"; value: T }
-  | { kind: "invalid"; message: string };
+  { kind: "missing" } | { kind: "valid"; value: T } | { kind: "invalid"; message: string };
 
 async function readJsonArtifact<T>(path: string): Promise<JsonArtifact<T>> {
   let raw: string;

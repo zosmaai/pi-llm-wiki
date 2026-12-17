@@ -1208,7 +1208,7 @@ export function registerWikiReindex(pi: ExtensionAPI): void {
       const lexicalOnly = components.length === 1 && components[0] === "lexical";
 
       // Warn before any vector work so the operator expects a large download.
-      if (components.includes("vectors") && signal && signal.aborted) {
+      if (components.includes("vectors") && signal?.aborted) {
         return {
           content: [{ type: "text", text: "QMD reindex cancelled before it started." }],
           details: { cancelled: true } as Record<string, unknown>,
