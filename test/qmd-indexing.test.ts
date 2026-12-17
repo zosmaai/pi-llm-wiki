@@ -12,7 +12,6 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  type QmdReindexResult,
   type QmdStoreFactory,
   readQmdIndexStatus,
   reindexQmdVault,

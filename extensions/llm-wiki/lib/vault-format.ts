@@ -56,8 +56,7 @@ function isReservedName(filename: string): boolean {
 }
 
 export type VaultConfigRead =
-  | { ok: true; config: Record<string, unknown> }
-  | { ok: false; diagnostic: KnowledgeDiagnostic };
+  { ok: true; config: Record<string, unknown> } | { ok: false; diagnostic: KnowledgeDiagnostic };
 
 export function readVaultConfig(paths: VaultPaths): VaultConfigRead {
   const path = join(paths.dotWiki, "config.json");

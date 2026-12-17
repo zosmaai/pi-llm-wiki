@@ -45,12 +45,7 @@ export interface KnowledgeDiagnostic {
 }
 
 export type KnowledgeValue =
-  | null
-  | boolean
-  | number
-  | string
-  | KnowledgeValue[]
-  | { [key: string]: KnowledgeValue };
+  null | boolean | number | string | KnowledgeValue[] | { [key: string]: KnowledgeValue };
 
 export type KnowledgeCreationFields = {
   type: string;

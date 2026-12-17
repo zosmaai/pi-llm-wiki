@@ -136,6 +136,7 @@ describe("KnowledgeDocument", () => {
     const first = parsed(input);
     expect(first.extensions.nullable).toBeNull();
     expect(Object.hasOwn(first.extensions, "__proto__")).toBe(true);
+    // biome-ignore lint/suspicious/noProto: the test asserts the literal __proto__ key survives a round-trip
     expect(first.extensions.__proto__).toEqual({ enabled: true });
     const second = parsed(serializeKnowledgeDocument(first));
     expect(second.extensions).toEqual(first.extensions);
