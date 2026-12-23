@@ -53,7 +53,7 @@ package, so we cannot apply it for you from inside our published manifest:
     "css-what": "^8.1.0",
     "domutils": "^4.1.0",
     "zod": "^4.6.7",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "simple-git": "4.0.2",
     "@simple-git/argv-parser": "2.0.1",
     "tar": "^8.1.5",
