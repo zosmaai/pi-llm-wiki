@@ -65,11 +65,19 @@ describe("package structure", () => {
   // inside the pi host, which is already at its latest release, so there is no
   // upstream upgrade lever. css-what 6.2.2 carries three moderate CVEs fixed
   // only in 8.1.0, and css-select@5 (via node-html-markdown) has no 6.x fix.
+  // domutils 3.2.2 carries two high advisories (GHSA-42h4-gpjh-8xhf, the
+  // getFeed() entity-expansion one, and GHSA-67qx-9g9r-35qr) fixed only in
+  // 4.1.0; css-select@5 declares ^3.0.1, so the jump is ours to make. It is
+  // safe because css-select uses domutils only as its default adapter
+  // (opts.adapter ?? DomUtils) and node-html-parser always injects its own
+  // matcher, which is where isTag — the one export domutils 4 dropped — is
+  // actually read from.
   it("pins patched versions of vulnerable transitive dependencies (issue #321)", () => {
     const pkg = JSON.parse(readFile(join(rootDir, "package.json")));
     expect(pkg.pnpm.overrides).toEqual({
       undici: "8.12.3",
       "css-what": "^8.1.0",
+      domutils: "^4.1.0",
       zod: "^4.6.7",
       "@modelcontextprotocol/server": "2.5.0",
       "simple-git": "4.0.2",
